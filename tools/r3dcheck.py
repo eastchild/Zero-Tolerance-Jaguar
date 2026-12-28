@@ -135,11 +135,8 @@ def picture(fb, ref, bad, path):
     Image.fromarray(np.concatenate((rgb(fb), rgb(ref), np.repeat(bad[..., None] * 255, 3, 2).astype("u1")), 1)).save(path)
 
 
-def play(rom, mapfile, level, frames):
-    s = symbols(mapfile)
-    lst = open(os.path.join(os.path.dirname(mapfile), "gpu3d.lst")).read()
-    lines = lst[lst.index("\n", re.search(r"^\s*\d+\s+g3_fend:", lst, re.M).start()):]
-    fend = 0xF03000 + int(next(m.group(1) for m in re.finditer(r"^\s*\d+\s+([0-9A-F]{8})\s+[0-9A-Fx]{4}", lines, re.M)), 16)
+def start(rom, s, level):
+    """jagrun session in the level, first view shown (s: symbols) -> process, command, memory read"""
     p = subprocess.Popen([JAGRUN, rom, "--agent", "--super", "--dirty-start", "7"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 
@@ -153,13 +150,12 @@ def play(rom, mapfile, level, frames):
 
     def rd(ad, n):
         return b"".join(bytes.fromhex(c("mem %X %d" % (ad + i, min(4096, n - i)))["hex"]) for i in range(0, n, 4096))
-    num = lambda name, n: int.from_bytes(rd(s[name], n), "big")
     p.stdout.readline()
     c("until 68k %X 900" % s["zt_01CDEE"])                                  # skip the logos: straight to the game
     c("set 68k a7=%X" % (int(c("regs 68k")["regs"]["a7"], 16) + 4))
     c("set 68k pc=%X" % s["zt_000D98"])
     for i in range(80):
-        if num("r3d_views", 2):                                             # (one more Start opens the map)
+        if any(rd(s["r3d_views"], 2)):                                           # (one more Start opens the map)
             break
         if level:
             c("write %X %02X" % (MD_LEVEL, level))
@@ -167,6 +163,16 @@ def play(rom, mapfile, level, frames):
             c("pad " + k)
             c("run %d" % (20 if k == "none" else 8))
     c("run 130")                                                            # the fade in
+    return p, c, rd
+
+
+def play(rom, mapfile, level, frames):
+    s = symbols(mapfile)
+    lst = open(os.path.join(os.path.dirname(mapfile), "gpu3d.lst")).read()
+    lines = lst[lst.index("\n", re.search(r"^\s*\d+\s+g3_fend:", lst, re.M).start()):]
+    fend = 0xF03000 + int(next(m.group(1) for m in re.finditer(r"^\s*\d+\s+([0-9A-F]{8})\s+[0-9A-Fx]{4}", lines, re.M)), 16)
+    p, c, rd = start(rom, s, level)
+    num = lambda name, n: int.from_bytes(rd(s[name], n), "big")
     rnd, worst = random.Random(level), (-1,)
     done = nbad = nfaces = nspr = nsee = 0
     for i in range(frames):
@@ -179,7 +185,7 @@ def play(rom, mapfile, level, frames):
         bad = compare(fb, ref)
         done += 1
         if bad.mean() >= .01:       # a sliding door is there twice in one plane: rounding decides which is seen
-            bad &= compare(fb, render(rd, .01)[1])
+            bad &= compare(fb, render(rd, .01)[1]) & compare(fb, render(rd, -.01)[1])
         share = bad.mean() * 100
         nbad += share >= 1
         nfaces += nf

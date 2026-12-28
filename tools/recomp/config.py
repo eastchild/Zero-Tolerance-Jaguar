@@ -39,14 +39,25 @@ HOOKS = {
     0x00CCF2: "r3d_face",           # $CCB6 wall segment, after clipping: record, skip drawing
     0x00D60A: "r3d_face_see",       # $D5CE see-through segment (grids, windows): same
     0x007F92: "r3d_skip",           # background fill of empty columns: not needed
+    0x00BFA2: "ray_xpyp",           # rays through the map, one per quadrant (raywalk.s): same result, faster
+    0x00C19E: "ray_xpym",
+    0x00C39A: "ray_xmym",
+    0x00C596: "ray_xmyp",
+    0x00BB00: "ray_view2",
+    0x00BB28: "ray_view1",
+    0x009226: "ray_spec",           # special cell: its routine
     0x00EDA0: "r3d_sprite",         # object sprite (scaled columns, z-tested): record it
 }
+
+if os.environ.get("ZT_ORIGRAYS"):   # reference of tools/viewcheck.py
+    HOOKS = {a: h for a, h in HOOKS.items() if not h.startswith(("ray_x", "ray_view"))}
 
 # Lines inserted before an instruction (labels stay in front): {MD address: [lines]}
 PRE = {
     0x00C9A8: ["move.w\td0,r3d_c1x", "move.w\td1,r3d_c1y"],     # face corner 1 (world, 8.8)
     0x00CA04: ["move.w\td0,r3d_c2x", "move.w\td1,r3d_c2y"],     # face corner 2
     0x00B9D2: ["jsr\tr3d_begin"],                                # view start (camera set)
+    0x0113A2: ["jsr\tray_seen"],                                 # object recorded (raywalk.s)
     0x00B9D0: ["jsr\tr3d_end"],                                  # view done (rts of $B9A6)
     0x001442: ["jsr\tr3d_pace"],                                 # game loop: fixed rate
     # the fades around the game loop: no new view for more than r3d_alive VBlanks, the 3D stays (else

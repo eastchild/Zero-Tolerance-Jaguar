@@ -437,6 +437,7 @@ vbl_isr:
 	.include "hal.s"
 	.include "vdp.s"
 	.include "r3d.s"
+	.include "raywalk.s"
 	.include "hud.s"
 	.include "save.s"
 	.include "snd.s"

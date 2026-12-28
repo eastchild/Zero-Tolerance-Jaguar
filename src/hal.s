@@ -22,6 +22,7 @@ hal_init:
 	move.l	#-1,disp_cache			; empty: address 0 is not a known target
 	bsr	vdp_init
 	bsr	r3d_init
+	bsr	ray_init
 	; MD colour -> Jaguar RGB16 table (512 entries: index = 0BBB GGG RRR)
 	lea	md2rgb,a0
 	moveq	#0,d0

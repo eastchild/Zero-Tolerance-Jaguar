@@ -35,6 +35,20 @@ vram_dirty:	ds.b	2048		; per 32-byte VRAM block: vram_gen (1-255) when last writ
 					; empty (2D, gpu.s g2_empty)
 	.long
 disp_cache:	ds.l	2*128		; hal.s dispatch_find
+SPEC_N		equ	133
+spec_tab:	ds.l	SPEC_N		; raywalk.s: routine of each special cell type
+RAY_NSEEN	equ	256
+ray_sp:		ds.l	1		; end of ray_sl
+ray_sl:		ds.w	3*RAY_NSEEN	; cells emptied for the rest of the view: address, value
+ray_step:	ds.w	1		; columns between two rays
+ray_end:	ds.w	1		; last column of the faces the ray recorded
+ray_col:	ds.w	1		; column of the probe ray
+ray_miss:	ds.w	1		; column of the last probe that failed ($7FFF: none)
+ray_hit:	ds.b	1		; the ray stopped on the cell -$7188
+ray_probe:	ds.b	1		; probe ray: draws and records nothing
+ray_nop:	ds.b	1		; no probe rays in this view
+		ds.b	1
+	.long				; (the GPU reads the next ones)
 spr_list:	ds.l	8*80
 
 z80ram:		ds.b	$2000

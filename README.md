@@ -21,10 +21,11 @@ The whole game runs from the original Mega Drive ROM.
   code addresses only, no game data).
 - **Runtime** (`src/hal.s`, `src/vdp.s`): the Mega Drive hardware the game relies on: video chip
   registers, memory and transfers, joypad, access to the sound processor.
-- **3D view** (`src/r3d.s`, `src/gpu3d.s`): the game still decides which walls are visible; the GPU
-  and the blitter draw them full screen, 320×200 in 16-bit colour, instead of the original small
-  window. The camera moves smoothly between two game steps, textures and sprites are smoothed
-  (Scale2x), and the sky is a separate Object Processor object.
+- **3D view** (`src/raywalk.s`, `src/r3d.s`, `src/gpu3d.s`): the game's own rules still decide which
+  walls are visible, with a faster search; the GPU and the blitter draw them full screen, 320×200 in
+  16-bit colour, instead of the original small window. The camera moves smoothly between two game
+  steps, textures and sprites are smoothed (Scale2x), and the sky is a separate Object Processor
+  object.
 - **HUD** (`src/hud.s`): the original dashboard is gone; the weapon, inventory, counters and portrait
   are shown over the view.
 - **2D screens** (`src/gpu.s`, `src/gpu2d*.s`): logos, title, menus and briefings are drawn by the GPU
@@ -38,9 +39,9 @@ The whole game runs from the original Mega Drive ROM.
 
 The game is playable from the logos to the levels. All 44 levels were started and played
 automatically for a short time without any error, and their 3D pictures match a reference renderer.
-With the console's timing (jagrun, NTSC), three levels measured run at 18 to 22 frames per second and
-8 to 11 game steps per second (about 11 on the Mega Drive). Long corridors and large open areas are
-slower: 5 to 8 game steps per second.
+With the console's timing (jagrun, NTSC), four levels measured run at 17 to 23 frames per second and
+10 to 12 game steps per second (about 11 on the Mega Drive). The slowest long corridors and large open
+areas measured run at 8 to 11 game steps per second.
 
 Testing is done in jagrun (jaguar-tools), MAME, Virtual Jaguar and JagMCP; earlier builds were also
 played in BigPEmu. **The port has not been tried on a real console yet**: tests are welcome, see the
@@ -76,6 +77,8 @@ steps shown by the border colour, speed measurements, and an error code if the g
   and PAL, from random RAM, and in Virtual Jaguar (`--game`: up to the 3D view).
 - `tools/r3dcheck.py`: plays the 44 levels and compares the 3D pictures with a reference renderer
   written in Python (about ten minutes).
+- `tools/viewcheck.py`: the walls and objects found by `src/raywalk.s` compared with those of the
+  original code, on random views of 16 levels (three minutes, then under one; needs `unicorn`).
 - `tools/fbcmp.py`: the 2D renderer compared with its reference, line by line, in MAME.
 - `tools/hwcheck.py`: rules the real console enforces but emulators do not.
 - `tools/sndeq.py`: two builds of the sound driver give the same writes to the sound chips.
@@ -112,10 +115,10 @@ Le jeu complet tourne à partir de la ROM Mega Drive d'origine.
   uniquement des adresses de code, aucune donnée du jeu).
 - **Runtime** (`src/hal.s`, `src/vdp.s`) : le matériel Mega Drive dont le jeu a besoin : registres,
   mémoire et transferts du processeur vidéo, manette, accès au processeur sonore.
-- **Vue 3D** (`src/r3d.s`, `src/gpu3d.s`) : le jeu décide toujours quels murs sont visibles ; le GPU et le
-  blitter les dessinent en plein écran, en 320×200 et 16 bits, au lieu de la petite fenêtre d'origine. La
-  caméra glisse entre deux pas du jeu, les textures et les sprites sont lissés (Scale2x), et le ciel est
-  un objet à part de l'Object Processor.
+- **Vue 3D** (`src/raywalk.s`, `src/r3d.s`, `src/gpu3d.s`) : les règles du jeu décident toujours quels murs
+  sont visibles, avec une recherche plus rapide ; le GPU et le blitter les dessinent en plein écran, en
+  320×200 et 16 bits, au lieu de la petite fenêtre d'origine. La caméra glisse entre deux pas du jeu, les
+  textures et les sprites sont lissés (Scale2x), et le ciel est un objet à part de l'Object Processor.
 - **HUD** (`src/hud.s`) : le tableau de bord d'origine disparaît ; l'arme, l'inventaire, les compteurs et
   le portrait sont affichés par-dessus la vue.
 - **Écrans 2D** (`src/gpu.s`, `src/gpu2d*.s`) : logos, titre, menus et briefings sont dessinés par le GPU et
@@ -130,9 +133,9 @@ Le jeu complet tourne à partir de la ROM Mega Drive d'origine.
 
 Le jeu est jouable des logos aux niveaux. Les 44 niveaux ont été lancés et joués automatiquement un court
 moment sans aucune erreur, et leurs images 3D correspondent à un rendu de référence. Avec la cadence de la
-console (jagrun, NTSC), trois niveaux mesurés donnent 18 à 22 images par seconde et 8 à 11 pas de jeu par
-seconde (environ 11 sur Mega Drive). Les longs couloirs et les grands espaces sont plus lents : 5 à 8 pas de
-jeu par seconde.
+console (jagrun, NTSC), quatre niveaux mesurés donnent 17 à 23 images par seconde et 10 à 12 pas de jeu
+par seconde (environ 11 sur Mega Drive). Les longs couloirs et les grands espaces les plus lents mesurés
+donnent 8 à 11 pas de jeu par seconde.
 
 Les tests se font avec jagrun (jaguar-tools), MAME, Virtual Jaguar et JagMCP ; des versions précédentes ont
 aussi été jouées dans BigPEmu. **Le portage n'a pas encore été essayé sur une vraie console** : les essais
@@ -169,6 +172,8 @@ plante.
   et en PAL, avec une RAM aléatoire, et dans Virtual Jaguar (`--game` : jusqu'à la vue 3D).
 - `tools/r3dcheck.py` : joue les 44 niveaux et compare les images 3D à un rendu de référence écrit en Python
   (environ dix minutes).
+- `tools/viewcheck.py` : les murs et objets trouvés par `src/raywalk.s` comparés à ceux du code d'origine,
+  sur des vues au hasard de 16 niveaux (trois minutes, puis moins d'une ; demande `unicorn`).
 - `tools/fbcmp.py` : le rendu 2D comparé à sa référence, ligne par ligne, dans MAME.
 - `tools/hwcheck.py` : les règles que la vraie console impose et que les émulateurs ignorent.
 - `tools/sndeq.py` : deux versions du pilote son donnent les mêmes écritures vers les puces sonores.

@@ -158,6 +158,8 @@ def main():
         test_opts.append("-dZT_SPRPIX=1")       # sprite blits pixel by pixel
     if os.environ.get("ZT_FILLALL"):
         test_opts.append("-dZT_FILLALL=1")      # background always filled (no opaque layer copy)
+    if os.environ.get("ZT_ORIGRAYS"):
+        test_opts.append("-dZT_ORIGRAYS=1")     # the game's own ray loop (tools/viewcheck.py; also recomp/config.py)
     if os.environ.get("ZT_NODCOMP"):
         test_opts.append("-dZT_NODCOMP=1")      # transparent layers merged by the GPU
     # diagnostic build for console testers (src/diag.s): ZT_DIAG=1

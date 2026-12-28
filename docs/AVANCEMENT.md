@@ -667,7 +667,8 @@ fait environ 11.
   6 200 images dans MAME sans arrêt.
 
 ### Limites connues
-- Longs couloirs et grands espaces : 5 à 8 itérations/s ; c'est le calcul de visibilité du jeu.
+- Longs couloirs et grands espaces : 5 à 8 itérations/s ; c'est le calcul de visibilité du jeu (corrigé : voir
+  « longs couloirs et grands espaces » plus bas).
 - Une nouvelle image d'ennemi coûte ~4 VBlanks la première fois (lissage `spr_s2x`, cache de 64).
 - Un changement de musique masque les interruptions ~24 lignes de trop : une trame peut être décalée.
 - Rien n'est encore mesuré sur une vraie console.
@@ -709,6 +710,42 @@ fait environ 11.
 - Vérifié dans jagrun en forçant chaque cas : zones 1 et 2 (la zone suivante démarre), zone 3 (générique),
   fin de partie dans les 3 zones, démo, départ en zones 2 et 3 ; textes passés avec Start ou lus jusqu'au
   bout (zones 1 et 3, fin de partie en zones 1 et 3).
+
+## 2026-12-28 — longs couloirs et grands espaces (`src/raywalk.s`)
+
+Le jeu cherche les murs visibles avec 65 rayons (129 si le joueur est dans une case spéciale), suivis case par
+case dans la carte : le coût montait avec la distance. Mesures en cadence exacte (jagrun, NTSC) :
+
+| | itérations/s avant | après | images/s avant | après |
+|---|---|---|---|---|
+| niveau 14, vue fixe lente | 5,5 | 9,5 | 17,5 | 17,5 |
+| niveau 3, vue fixe lente | 6,5 | 11,5 | 16,0 | 16,5 |
+| niveau 0, parcours `perf.py` | 8,3 | 9,8 | 16,5 | 16,9 |
+| niveau 3 | 7,3 | 11,1 | 20,8 | 22,6 |
+| niveau 7 | 10,9 | 11,6 | 20,4 | 21,0 |
+| niveau 14 | 8,7 | 10,4 | 18,3 | 19,3 |
+
+### Principe
+- **Parcours** (`ray_xpyp`...) : un rayon avance sur deux files de cases ; celle qui saute le plus loin part
+  seule jusqu'à sa première case non vide, l'autre la rattrape dans une boucle courte. Même résultat.
+- **Moins de rayons** (`ray_view`) : après un mur, un rayon « sonde » part au bout de sa face. S'il touche la même
+  case, les rayons entre les deux sont inutiles ; sinon, recherche par moitiés. 129 → 56 ou 60 rayons, 65 → 27.
+- **Cases déjà vues** (`ray_seen`) : une case dont l'objet est noté est vidée jusqu'à la fin de la vue.
+- **Cases spéciales** (`ray_spec`) : table directe au lieu de `hal_dcall`.
+- Sans sonde : joueur sur une diagonale, ou sur un ennemi endormi (seul un rayon dans l'axe le réveille).
+
+### Défaut du jeu corrigé au passage
+Un ennemi qui se réveille écrasait la ligne du rayon en cours (`d1`, `$9C0E`) : le reste du rayon était faux.
+
+### Contrôle : `tools/viewcheck.py`
+Rejoue le calcul de visibilité dans unicorn, avec le code d'origine (`ZT_ORIGRAYS=1`) et le nouveau : murs vus dans
+chaque colonne, objets, RAM. 2 400 vues sur 16 niveaux : 17 vues différentes, 18 colonnes de murs
+sur 768 000. Les cas examinés sont des rayons d'origine qui passent, par arrondi, dans le coin entre deux murs.
+Limite acceptée : 1 % des vues.
+
+Autres contrôles : `r3dcheck` sur les 44 niveaux (une image du niveau 9 à 1,07 % : porte coulissante à deux positions
+dans le même plan ; le contrôle admet maintenant les deux sens de l'arrondi, niveau 9 relancé : OK), hwcheck, `emucheck`
+et `--game`, fins de zone, fins de partie, démo et mots de passe. Pas encore essayé dans BigPEmu ni sur console.
 
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.

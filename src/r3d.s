@@ -34,6 +34,7 @@ R3D_NSLOT	equ	6			; current, previous, those of the frames drawn / queued
 r3d_begin:
 	clr.w	r3d_nf
 	clr.w	r3d_ns
+	move.l	#ray_sl,ray_sp
 	move.w	A6B-$7214,r3d_camx
 	move.w	A6B-$7212,r3d_camy
 	move.w	A6B-$71FC,r3d_cama
@@ -51,6 +52,10 @@ r3d_face:
 	addq.w	#1,d5
 	ble.s	.ret
 	move.w	A6B-$7198,A6B-$718A
+	move.w	A6B-$7198,d5			; (a corner: two faces)
+	cmp.w	ray_end,d5
+	ble.s	.ret
+	move.w	d5,ray_end
 .ret:	rts
 
 ; jump target replacing $D60A (see-through faces)
