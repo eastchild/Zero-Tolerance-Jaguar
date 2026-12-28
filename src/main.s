@@ -127,11 +127,17 @@ video_init:
 	move.w	d6,d5
 	sub.w	d4,d5				; a_vdb
 	add.w	d4,d6				; a_vde
-	move.w	d5,a_vdb
-	move.w	d6,a_vde
 	move.w	d5,VDB
 	move.w	#$FFFF,VDE			; the OP must run on every line (hardware bug)
-	move.w	d6,d0
+	; what the list shows, and the interrupt right after it: more time to refresh the list (an
+	; interrupt delayed too much shows the next picture shifted down)
+	move.w	d5,d0
+	add.w	d6,d0
+	lsr.w	#1,d0
+	subi.w	#FB2D_H,d0			; (the higher of the two modes; a pixel = two half-lines)
+	move.w	d0,a_vdb
+	addi.w	#2*FB2D_H,d0
+	move.w	d0,a_vde
 	ori.w	#1,d0
 	move.w	d0,VI
 	moveq	#0,d0
@@ -368,16 +374,49 @@ vbl_isr:
 	addq.l	#1,jag_vbl
 	st	vdp_vbs				; (vdp.s vdp_status_r: VBlank flag)
 	tst.b	vbl_in
-	bne	.nest
+	bne.s	.nest
+	tst.b	gm_mask
+	bne.s	.masked
 	st	vbl_in
 	bsr	frame_flip
 	bsr	op_refresh
+	move.w	#C_VIDCLR|C_VIDENA,INT1
+	bra.s	vbl_body
+	; the game masks the interrupts for long (recomp/config.py): only its part waits, for vbl_unmask
+	; (one VBlank, as a pending interrupt); a list refreshed late shows a picture shifted down
+.masked:
+	tst.b	gm_late
+	bne.s	.ref
+	st	gm_late
+	bsr	frame_flip
+	bra.s	.ref
+.nest:	addq.b	#1,vbl_late			; (no flip: frame_start may be using the buffers)
+.ref:	bsr	op_refresh			; before INT2: the GPU and the blitter, stopped until then,
+	move.w	#C_VIDCLR|C_VIDENA,INT1		; would slow it down
+	move.w	#0,INT2
+	move.l	(a7)+,hal_val
+	movem.l	(a7)+,d0-d7/a0-a6
+	rte
+
+; the game unmasks the interrupts: what a VBlank left to do meanwhile. Saves everything.
+vbl_unmask:
+	sf	gm_mask
+	move.w	sr,-(a7)			; with the return address: an interrupt's frame
+	ori.w	#$0700,sr
+	tst.b	gm_late
+	bne.s	.do
+	rte
+.do:	sf	gm_late
+	movem.l	d0-d7/a0-a6,-(a7)
+	move.l	hal_val,-(a7)
+	st	vbl_in
+; the rest of the VBlank: stack = hal_val, registers, interrupt's frame
+vbl_body:
 	.if	ZT_DIAG
 	bsr	diag_vbl
 	.endif
-	move.w	#C_VIDCLR|C_VIDENA,INT1
 	; the rest can outlast the field (3D frame start, sound driver): the next VBlank may interrupt
-	; it, only to refresh the object list (.nest), else that field shows nothing or a shifted picture
+	; it, only to refresh the object list (vbl_isr .nest), else that field shows nothing or a shifted picture
 	move.w	#$2000,sr
 	bsr	pad_read
 	tst.w	gpu_prog			; 2D screens: * + # + Option clears the save (save.s)
@@ -424,13 +463,6 @@ vbl_isr:
 	move.l	hal_val,-(a7)
 	move.w	#$2000,sr
 	bra	.snd
-.nest:	move.w	#C_VIDCLR|C_VIDENA,INT1
-	move.w	#0,INT2				; first: GPU and blitter are stopped until it is written,
-	addq.b	#1,vbl_late			; not longer than a field even if the sound driver is
-	bsr	op_refresh			; (no flip: frame_start may be using the buffers)
-	move.l	(a7)+,hal_val
-	movem.l	(a7)+,d0-d7/a0-a6
-	rte
 
 ;---------------------------------------------------------------------------- modules
 	.include "gpuctl.s"

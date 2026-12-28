@@ -670,7 +670,8 @@ fait environ 11.
 - Longs couloirs et grands espaces : 5 à 8 itérations/s ; c'est le calcul de visibilité du jeu (corrigé : voir
   « longs couloirs et grands espaces » plus bas).
 - Une nouvelle image d'ennemi coûte ~4 VBlanks la première fois (lissage `spr_s2x`, cache de 64).
-- Un changement de musique masque les interruptions ~24 lignes de trop : une trame peut être décalée.
+- Un changement de musique masque les interruptions ~24 lignes de trop : une trame peut être décalée (corrigé : voir
+  « image décalée vers le bas » plus bas).
 - Rien n'est encore mesuré sur une vraie console.
 
 ## 2026-12-28 (fin) — corrections après l'audit
@@ -771,6 +772,20 @@ et `--game`, fins de zone, fins de partie, démo et mots de passe. Pas encore es
 - `r3dcheck.py` : saute et s'accroupit aussi ; dans les niveaux qui ont un escalier, le quart des vues y est pris.
 - `weapcheck.py` (nouveau) : prend les huit armes avec C et marche ; chacune a sa propre image et couvre la dernière
   ligne de la vue, sans dépasser.
+
+## 2026-12-28 — image décalée vers le bas
+
+De temps en temps (moins de 1 % des trames), la vue s'affichait plus bas pendant une trame : la liste d'objets était
+refaite après la première ligne de la vue. Trois causes, trois corrections :
+- **Interruptions masquées par le jeu** (file DMA `$7AE`, quatre rangées du fond `$1528`, commande son `$D796`) :
+  jusqu'à 55 lignes de retard. `config.py` y remplace le masque par `gm_mask` : le VBlank refait la liste, et sa partie
+  jeu (GPU, manette, son) attend `vbl_unmask`, comme une interruption en attente (`main.s`).
+- **Ordre** : dans un VBlank réduit à la liste, `INT2` est écrit après elle (le GPU relancé la ralentissait : de 20 à
+  58 lignes).
+- **Marge** : l'interruption vient dès la fin de l'image 2D (224 lignes), 8 lignes plus tôt.
+
+Mesuré en jeu : 0 trame en retard sur 3 600 (NTSC, PAL), 0 image décalée sur 3 600 ; avant, 9 sur 1 200. Même vitesse.
+`emucheck.py --game` compte maintenant les listes en retard.
 
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.

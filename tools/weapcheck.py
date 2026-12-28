@@ -42,7 +42,7 @@ def play(rom, mapfile, items):
                 c("shot " + f)
                 im = Image.open(f).convert("RGB")
                 px, (wd, h) = im.load(), im.size
-                mid = range(wd * 3 // 8, wd * 11 // 16)                     # between the two counters
+                mid = range(wd * 3 // 8, wd * 3 // 4 + 8)                      # between the two counters
                 bot = max(y for y in range(h) if any(px[x, y] != (0, 0, 0) for x in range(wd // 4, wd // 3)))
                 n = [len({px[x, y] for x in mid}) for y in (bot, bot + 1)]
                 if n[0] < 2 or n[1] > 1:

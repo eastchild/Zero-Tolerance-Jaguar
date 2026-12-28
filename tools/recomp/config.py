@@ -66,6 +66,8 @@ PRE = {
     # walking sway of the weapon and the view: from a speed of 4, not $28 (nearly the top speed: 2 s
     # after the key is pressed). The branch after the comparison takes this one's result
     0x00EC38: ["cmpi.w\t#4,d0"],
+    # ends of the long parts with the interrupts masked (REPLACE below)
+    **{a: ["jsr\tvbl_unmask"] for a in (0x0007F4, 0x0015E4, 0x00D7AE, 0x00D7B4)},
     0x001A44: ["st\tr3d_hold"],                                  # end of a zone: fade out
     0x001A48: ["sf\tr3d_hold", "clr.w\tr3d_alive"],              # black: 2D from now on
     # its three waits for a VBlank before it sets the scroll values: not needed in the 3D view
@@ -85,6 +87,9 @@ REPLACE = {
     0x0C5C5C: ["move.l\t(a0)+,(a1)+"],
     0x0C5C62: ["clr.l\t(a1)+"],
     0x0C5C66: ["cmpa.l\t#z80ram+$2000,a1"],
+    # interrupts masked for long (DMA queue, background rows, sound command): the display's part of the
+    # VBlank must still run, only the game's waits (main.s vbl_isr)
+    **{a: ["st\tgm_mask"] for a in (0x0007AE, 0x001528, 0x00D796)},
 }
 
 # Long immediates: force "keep as is" / "relocate as data address"

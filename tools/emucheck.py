@@ -23,6 +23,32 @@ JAGRUN = os.environ.get("JAGRUN", r"D:\source_codes\jaguar-tools-20261227\bin\ja
 VJ = os.environ.get("VJAG", r"D:\source_codes\VirtualJaguar\virtualjaguar.exe")
 
 
+def late(cmd, peek, syms, fields):
+    """In play: object lists copied after the first line of the 3D view (that field is shown shifted down)."""
+    def until(s, tries=5):
+        try:
+            cmd("until 68k %X 4" % syms[s])
+        except RuntimeError:                                        # (jagrun refuses while the 68000 is in its stop)
+            if not tries or s != "vbl_isr":
+                raise
+            cmd("run 1")
+            return until(s, tries - 1)
+        return cmd("state")["tick"]
+    t = []
+    for i in range(fields):
+        if i % 50 == 0:
+            cmd("pad " + ("up", "up+b", "c", "left", "up+left", "b")[i // 50 % 6])
+        t.append((until("vbl_isr"), until("op_copy")))
+    med = lambda v: sorted(v)[len(v) // 2]
+    field = med([b[0] - a[0] for a, b in zip(t, t[1:])])            # ticks
+    lines = 524 if peek("is_ntsc", 1) else 624                      # half-lines per field
+    start = med([(x[0] - t[0][0] + field // 2) % field for x in t]) # the interrupt's usual place
+    vdb, vde = peek("a_vdb", 2), peek("a_vde", 2)
+    room = (lines - vde + (vdb + vde) // 2 - 200) * field // lines  # up to the view, 200 rows high
+    return sum((x[0] - t[0][0] + field // 2 - start) % field + x[1] - x[0] > room for x in t
+               if (x[0] - t[0][0] + field // 2 - start) % field < field * 9 // 10)
+
+
 def session(name, opts, a, rom, out, syms, res):
     """One jagrun --agent session (its docs/agent.md); res[name] = (problems, summary)."""
     log = os.path.join(out, name + ".txt")
@@ -72,6 +98,9 @@ def session(name, opts, a, rom, out, syms, res):
                 bad.append("GPU at %06X, out of its RAM" % pc)
                 break
         vbl, fatal = peek("jag_vbl", 4) - vbl, peek("fatal_code", 4)
+        n = late(cmd, peek, syms, 300) if a.game and not fatal else 0
+        if n:
+            bad.append("%d pictures of 300 shifted down (list refreshed late)" % n)
         if fatal:
             bad.append("fatal_code %X, fatal_pc %06X" % (fatal, peek("fatal_pc", 4)))
         if vbl < a.frames // 2:                                 # (some are lost while the game loads)

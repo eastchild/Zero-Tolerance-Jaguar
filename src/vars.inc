@@ -178,6 +178,8 @@ snd_held:	ds.b	1		; the game holds the Z80 bus
 snd_part:	ds.b	1		; the game is sending a command in several parts (recomp/config.py PRE)
 vbl_in:		ds.b	1			; main.s: in the VBlank interrupt (the next one: list refresh only)
 vbl_late:	ds.b	1			; VBlanks whose sound and game parts are still to do
+gm_mask:	ds.b	1			; the game masks the interrupts (recomp/config.py): list refresh only
+gm_late:	ds.b	1			; a VBlank came meanwhile (main.s vbl_unmask)
 vram_gen:	ds.b	1		; generation of the VRAM writes: changed by each hud_build
 cram_chg:	ds.b	1		; CRAM written since the CLUT was last loaded from it (3D)
 hud_inval:	ds.b	1		; bit 0: every panel to rebuild (3D mode entered)
