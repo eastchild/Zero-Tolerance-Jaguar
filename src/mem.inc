@@ -20,6 +20,7 @@ OP_LIST		equ	$0F0000		; object list (32-byte aligned, 64 bytes)
 OP_STOP0	equ	$0F0040		; boot stop object
 OP_SHAD		equ	$000800		; 3D mode: the objects are built this much further, then copied
 					; every VBlank ($0F0880-; the OP changes them while displaying)
+OP_CUT		equ	$0F0078		; 3D mode: branch over the weapon below the view (just before OP_HUD)
 OP_HUD		equ	$0F0080		; 3D mode: HUD objects, 32 bytes each (hud.s, HUD_NP <= 8)
 HUD_SET0	equ	$0F1000		; HUD panels (8 bpp), two sets (hud.s HUD_SETSZ each)
 HUD_SET1	equ	$0F6600		; >= HUD_SET0 + HUD_SETSZ (set 1 ends below DIAG_BUF)
@@ -37,10 +38,11 @@ FB2D_SIZE	equ	FB2D_W*FB2D_H
 FB2D_0		equ	$100000
 FB2D_1		equ	FB2D_0+FB2D_SIZE
 
-; 3D frames: 320x200, 16 bpp (later)
+; 3D frames: 320x200, 16 bpp, and one row more: the wall loops draw two rows at a time and may
+; write the row above or below the frame (gpu3d.s draw)
 FB3D_W		equ	320
 FB3D_H		equ	200
-FB3D_SIZE	equ	FB3D_W*FB3D_H*2
+FB3D_SIZE	equ	FB3D_W*(FB3D_H+1)*2
 FB3D_0		equ	$140000
 FB3D_1		equ	FB3D_0+FB3D_SIZE
 FB3D_2		equ	FB3D_1+FB3D_SIZE

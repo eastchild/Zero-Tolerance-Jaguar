@@ -28,7 +28,7 @@ from jagrun import symbols                                                  # no
 from sndeq import JAGRUN                                                    # noqa: E402
 
 OUT = os.path.join(PROJ, "work", "r3dcheck")
-W, H, NEAR, G_ARG, MD_LEVEL = 320, 200, 24, 0xF03FFC, 0x1F28FD
+W, H, NEAR, G_ARG, MD_LEVEL, A6 = 320, 200, 24, 0xF03FFC, 0x1F28FD, 0x1F8000
 
 
 def sdiv(a, b):
@@ -42,7 +42,7 @@ def render(rd, tie=0):
     long = lambda ad, n=1: np.frombuffer(rd(ad, 4 * n), ">u4").astype(np.int64)
     word = lambda ad, n: np.frombuffer(rd(ad, 2 * n), ">i2").astype(np.int64)
     q = [int(x) for x in long(int(long(G_ARG)[0]), 24)]
-    cx, cy, cc, cs = (x - (x >> 31 << 32) for x in q[3:7])
+    cx, cy, cc, cs, eye = (x - (x >> 31 << 32) for x in q[3:8])
     pal = long(q[12], 32) & 0xFFFF
     ref = np.zeros((H, W), np.int64)
     y, ad = 0, q[15]
@@ -97,10 +97,11 @@ def render(rd, tie=0):
             u = min(255, max(0, int(uz / iz) >> 3))
             up, lo = r[8 + (u >> 6) * 2], r[9 + (u >> 6) * 2]
             column = np.concatenate((strip(up)[u & 63], strip(lo)[u & 63]))
-            top = 100 - h / 2
+            slope = r[6] + (r[7] - r[6]) * u / 256 if r[4] else 0           # stairs
+            top = 100 - h / 2 + h * (eye / 16 + slope) / 64
             ys = np.arange(max(0, round(top)), min(H, round(top + h)))
             c = column[np.clip((ys + .5 - top) * 128 / h, 0, 127).astype(int)]
-            v = pal[c + (16 if r[4] else 0)]
+            v = pal[c]
             if layer:
                 ys, v = ys[c != 0], v[c != 0]
             ref[ys, x] = v
@@ -166,6 +167,12 @@ def start(rom, s, level):
     return p, c, rd
 
 
+def stairs(rd):
+    """cells of the level's stairs where the player can stand (types $12-$15)"""
+    at, kind = int.from_bytes(rd(A6 - 0x6FDC, 4), "big"), rd(A6 - 0x43A, 256)
+    return [(i % 32, i // 32) for i, k in enumerate(rd(at, 1024)) if 0x12 <= kind[k] <= 0x15]
+
+
 def play(rom, mapfile, level, frames):
     s = symbols(mapfile)
     lst = open(os.path.join(os.path.dirname(mapfile), "gpu3d.lst")).read()
@@ -175,8 +182,15 @@ def play(rom, mapfile, level, frames):
     num = lambda name, n: int.from_bytes(rd(s[name], n), "big")
     rnd, worst = random.Random(level), (-1,)
     done = nbad = nfaces = nspr = nsee = 0
+    cells = stairs(rd)
     for i in range(frames):
-        c("pad " + rnd.choice(("up", "up", "right", "left", "up+right", "up+b", "down")))
+        if cells and i >= frames * 3 // 4:                                  # the last views: in the stairs (sloped walls)
+            x, y, a = *rnd.choice(cells), rnd.randrange(512)
+            for off, v in ((0x7214, x * 256 + 128), (0x7212, y * 256 + 128), (0x71FC, a)):
+                c("write %X %04X" % (A6 - off, v))
+            for off in (0x7200, 0x71FE):
+                c("write %X %s" % (A6 - off, rd(0x8124 + a * 4 + 0x7200 - off, 2).hex()))
+        c("pad " + rnd.choice(("up", "up", "right", "left", "up+right", "up+b", "down", "a+up", "a+down")))
         c("run %d" % rnd.randrange(25, 70))
         c("until gpu %X 60" % fend)
         if not num("gpu_prog", 2):                                          # the 2D program is loaded: a menu, the map

@@ -37,6 +37,13 @@ Adresses de code = ROM Mega Drive. Statut : **v** vérifié (dump/trace), **h** 
 | `-$7214(a6)` / `-$7212(a6)` | w | **X / Y du joueur**, 8.8 (case = octet haut) | v |
 | `-$71FC(a6)` | w | **angle du joueur**, 0-$1FF (512 pas) | v |
 | `-$7200(a6)` / `-$71FE(a6)` | w | vecteur direction (cos/sin) | h |
+| `-$71E6(a6)` | w | **hauteur du regard** : 0 debout, > 0 saut, < 0 accroupi (-16) ; `-$71E0` : vitesse verticale | v |
+| `-$717E` / `-$717A(a6)` | w | vitesse en avant / de côté (au plus 40 environ) | v |
+| `-$71DA(a6)` | w | phase du balancement en marchant (+ vitesse à chaque tour) ; décalages `-$71D8` (x) et `-$71D6` (y), table `$ECA0` | v |
+| `-$6FCA(a6)` | 5×2 w | cases de l'inventaire : objet, munitions ; `-$6FB0` : arme montrée, `-$6FAF` : arme à prendre, `-$6FA8` : arme descendue (0 à $20) | v |
+| `-$6E92(a6)` | w | hauteur dans un escalier (-64 à 64), retirée de `-$71E6` pendant le tracé de la vue | v |
+| `-$6E8E(a6)` | 2 o | hauteur ajoutée à chaque bout du mur tracé (signés ; escaliers) | v |
+| `-$6FB6(a6)` | 5 o | ordre des cases de l'inventaire ; la première est en service (C les fait tourner) | v |
 | `-$6FDC(a6)` | l | **pointeur de la carte** 32×32 octets (ligne = 32 octets) | v |
 | `-$43A(a6)` | 256 o | type de chaque code de case : 0 vide, 1 mur, 2-5 diagonales, ≥6 spécial | v |
 | `-$C3A(a6)` | 256×8 o | 4 mots par code de case : texture de chaque face | v |

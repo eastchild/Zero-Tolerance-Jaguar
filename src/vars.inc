@@ -92,6 +92,10 @@ r3d_blk:	ds.w	1		; parameter block of the last frame sent (0/1)
 r3d_skyline:	ds.w	1		; palette line of the sky panorama
 r3d_skyreq:	ds.w	1		; sky to rebuild (sky_build)
 r3d_nsky:	ds.w	1		; statistics: sky builds started
+r3d_camh:	ds.w	1		; height of the eye in the view being recorded
+r3d_sdh:	ds.w	1		; r3d_kick: height of the frame - that of its sprites, * 16
+r3d_same:	ds.b	1		; r3d_kick: not 0: the previous view's faces can be used too
+		ds.b	1
 r3d_skycnt:	ds.w	1		; sky cell columns left to build
 r3d_skycx:	ds.w	1		; next one
 	.long

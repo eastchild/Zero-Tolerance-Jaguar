@@ -7,8 +7,11 @@
 ; main loop); the GPU draws a frame every VBlank it can, with the camera interpolated between
 ; the last two views and the faces of both (no holes at the screen edges while turning).
 ;
-; Face record (32 bytes): x1,y1,x2,y2 (world 8.8; texture u=0 at corner 1), shade (-$6E8E),
-; flags (bit 0 see-through, bits 8-15 -$6E66), spare (4), the texture descriptor's 8 strip
+; Height of the eye: H = -$71E6 (jump > 0, crouch < 0, hits, stairs: -$6E92 taken off). A wall h
+; rows high is drawn h * H / 64 rows lower, as the game does ($D202); the sprites come with it.
+; Face record (32 bytes): x1,y1,x2,y2 (world 8.8; texture u=0 at corner 1), slope (-$6E8E: not 0
+; if its ends are at other heights, stairs), flags (bit 0 see-through, bits 8-15 -$6E66), heights
+; to add to H at corners 1 and 2 (the two signed bytes of the slope), the descriptor's 8 strip
 ; numbers as they were for this view (the game animates some descriptors: blinking lamps; the
 ; GPU must not read them live while the game changes them), turned into texture cache slots.
 ;
@@ -40,6 +43,7 @@ r3d_begin:
 	move.w	A6B-$71FC,r3d_cama
 	move.w	A6B-$7200,r3d_camc
 	move.w	A6B-$71FE,r3d_cams
+	move.w	A6B-$71E6,r3d_camh
 	rts
 
 ; jump target replacing $CD06 (inside $CCB6, after clipping and the early exits)
@@ -127,7 +131,13 @@ r3d_rec:
 	move.w	r3d_c2y,(a5)+
 	move.w	A6B-$6E8E,(a5)+
 	move.w	d6,(a5)+
-	clr.l	(a5)+
+	move.b	A6B-$6E8E,d5
+	ext.w	d5
+	move.w	d5,(a5)+
+	move.b	A6B-$6E8D,d5
+	ext.w	d5
+	move.w	d5,(a5)+
+	move.w	A6B-$71E6,r3d_camh		; (in the stairs, changed after r3d_begin)
 	move.l	a4,-(a7)
 	movea.l	A6B-$7190,a4			; texture descriptor (Jaguar address): its strips now
 	move.l	(a4)+,(a5)+
@@ -193,7 +203,7 @@ r3d_end:
 	move.w	r3d_camc,(a1)+
 	move.w	r3d_cams,(a1)+
 	move.w	r3d_ns,(a1)+
-	addq.l	#2,a1
+	move.w	r3d_camh,(a1)+
 	tst.w	tex_nz				; a wall with holes in this view? (the sky behind it)
 	beq.s	.nz
 	lea	tex_zero,a0
@@ -395,6 +405,28 @@ r3d_kick:
 	move.l	d0,(a2)+
 	addq.w	#2,d5
 	dbf	d6,.lc
+	; height of the eye, in 1/16; another floor (stairs: jumps by 128): no way from one to the other
+	move.w	14(a1),d0
+	move.w	14(a0),d1
+	sub.w	d0,d1
+	move.w	d1,d2
+	addi.w	#32,d2
+	cmpi.w	#64,d2
+	sls	d3
+	bls.s	.hi
+	add.w	d1,d0
+	moveq	#0,d1
+.hi:	muls	d7,d1
+	asr.l	#4,d1
+	ext.l	d0
+	lsl.l	#4,d0
+	add.l	d1,d0
+	move.l	d0,r3d_par+(Q3_CAMH*4)
+	move.w	14(a0),d1
+	lsl.w	#4,d1
+	sub.w	d1,d0
+	move.w	d0,r3d_sdh			; what the sprites (drawn for this view) lack
+	move.b	d3,r3d_same
 	; angle (wrap at 512) for the sky
 	move.w	6(a1),d0
 	move.w	6(a0),d1
@@ -439,6 +471,8 @@ r3d_kick:
 	moveq	#0,d0
 	cmpa.l	a0,a1
 	beq.s	.n2
+	tst.b	r3d_same
+	beq.s	.n2
 	move.w	(a1),d0
 .n2:	move.l	d0,r3d_par+(Q3_NF2*4)
 	; palettes and background: built again only if the game changed them
@@ -466,6 +500,7 @@ r3d_kick:
 	lea	SLOT_SPRS(a1),a1
 	lea	r3d_gspr,a2
 	moveq	#0,d3				; sorted so far
+	move.w	r3d_sdh,d6
 	bra.s	.snext
 .sins:	; insert the sprite at a1 (z = 8(a1)): shift the nearer ones (bigger z) up
 	move.w	d3,d4
@@ -482,7 +517,13 @@ r3d_kick:
 	move.l	-4(a3),12(a3)
 	lea	-16(a3),a3
 	bra.s	.sh
-.put:	move.l	(a1)+,(a3)+
+.put:	move.l	(a1)+,d4			; x, y
+	move.w	8-4(a1),d5
+	muls	d6,d5				; z * height / 64 rows
+	asr.l	#8,d5
+	asr.l	#2,d5
+	add.w	d5,d4
+	move.l	d4,(a3)+
 	move.l	(a1)+,(a3)+
 	move.l	(a1)+,(a3)+
 	move.l	(a1)+,(a3)+
@@ -1234,6 +1275,7 @@ Q3_CAMX		equ	3
 Q3_CAMY		equ	4
 Q3_COS		equ	5
 Q3_SIN		equ	6
+Q3_CAMH		equ	7
 Q3_TEX		equ	8
 Q3_COLS		equ	11
 Q3_PAL		equ	12

@@ -2,7 +2,8 @@
 ; The dashboard of the original is gone; a few of its elements are copied from the emulated VDP
 ; (what the game draws there, unchanged) into small 8 bpp panels shown by the OP over the view:
 ;   weapon     sprites in the bottom middle of the original view, x2.5 around its bottom centre
-;   inventory  sprites of the top slots (weapon, vest...), unscaled, top of the view
+;   inventory  sprites of the top slots (weapon, vest...), unscaled, top of the view; C turns them,
+;              the one in the middle is in use (its grid is orange in the original: a frame here)
 ;   left/right the two counters beside the original view (plane B), x2, bottom corners
 ;   portrait   the commando's photo on the ID card (plane B), unscaled, above the left counter
 ; Before each game iteration (r3d_pace), a panel is rebuilt only if what it shows changed: the
@@ -18,9 +19,10 @@
 
 ; panel: x0, y0, w, h (Mega Drive screen pixels; w multiple of 8), offset in the set (long),
 ; kind (low byte: 0 sprites, 1 plane B; HK_S2X: shown smoothed x2 from HUD_W2X0/1, one panel
-; only), OP scale (3.5 fixed point, 0 = none; of the smoothed picture), OP x, OP y (view
+; only; HK_SEL: frame around the middle slot), OP scale (3.5 fixed point, 0 = none; of the smoothed picture), OP x, OP y (view
 ; pixels), columns copied (<= w, the rest stays transparent)
 HK_S2X	equ	$100
+HK_SEL	equ	$200
 HP_X	equ	0
 HP_Y	equ	2
 HP_W	equ	4
@@ -45,7 +47,7 @@ hud_panels:
 	dc.w	HK_S2X,40,0,40,128,0
 	dc.w	40,0,240,40			; inventory
 	dc.l	8192
-	dc.w	0,0,40,0,240,0
+	dc.w	HK_SEL,0,40,0,240,0
 	dc.w	0,68,32,16			; left counter
 	dc.l	8192+9600
 	dc.w	1,64,4,164,32,0
@@ -155,6 +157,12 @@ hud_build:
 	add.l	4(a0),d0
 	sub.l	hs_sx,d0
 	add.l	d0,d6
+	move.l	d0,d1				; which tile is where: a sum alone is the same when two
+	swap	d1				; sprites change places (the inventory turning)
+	rol.w	#3,d1
+	eor.w	d0,d1
+	mulu	d1,d1
+	add.l	d1,d6
 	moveq	#0,d0
 	move.b	2(a0),d0
 	move.w	d0,d1
@@ -238,8 +246,15 @@ hud_org:
 hud_weap:
 	lea	hw_sig,a0
 	lea	hw_pos,a2
-	tst.b	d5
+	move.w	HS_CUR(a5),d0
+	lsl.w	#2,d0
+	tst.l	d6				; weapon lowered out of the panel: its tiles can change
+	bne.s	.vis				; unseen (another weapon), draw it when it comes back
+	tst.l	(a0,d0.w)
+	bne.s	.inv
+.vis:	tst.b	d5
 	beq.s	.same
+.inv:
 	move.l	#$A5A5A5A5,(a0)
 	move.l	#$A5A5A5A5,4(a0)
 .same:	move.w	HS_CUR(a5),d0
@@ -301,6 +316,23 @@ hud_panel:
 	dbf	d1,.cl
 	tst.b	HP_KIND+1(a1)
 	bne.s	.pl
+	btst	#1,HP_KIND(a1)			; HK_SEL: frame, 36 x 36 pixels
+	beq.s	.nf
+	movea.l	a4,a0
+	adda.l	HP_OFF(a1),a0
+	lea	342(a0),a0			; row 1, x = 142 - 40
+	move.l	#$36363636,d0			; (line 3, orange)
+	moveq	#(36/4)-1,d1
+.ft:	move.l	d0,(a0)+
+	move.l	d0,8396(a0)			; 35 rows down
+	dbf	d1,.ft
+	moveq	#34-1,d1
+.fs:	lea	204(a0),a0
+	move.b	d0,(a0)
+	lea	36(a0),a0
+	move.b	d0,-1(a0)
+	dbf	d1,.fs
+.nf:
 	movea.l	hud_lend,a3			; sprites from the last (lowest priority) to the first
 .sp:	movea.l	-(a3),a0
 	bsr	hud_sprite
@@ -914,24 +946,12 @@ hud_op:
 	muls	#5,d5
 	asr.w	#1,d5
 	add.w	d5,d2
-	move.w	(a2),d5
-	sub.w	HP_Y(a1),d5
-	move.w	d5,d7
+	move.w	(a2),d7
+	sub.w	HP_Y(a1),d7
 	muls	#5,d7				; (YPOS: half-lines)
 	add.w	d7,d3
-	sub.w	HP_H(a1),d5
-	neg.w	d5
-	sub.w	d6,d5
-	add.w	d5,d5				; rows down to the bottom of the panel
-	cmp.w	d5,d4
-	ble.s	.wcl
-	move.w	d5,d4
-	bgt.s	.wcl
-	moveq	#1,d4				; all of it below: off the screen
-	moveq	#8,d5
-	move.w	#$7FE,d3
-	bra	.n2x
-.wcl:	lea	hs2x_bb,a2
+	addq.w	#4,d3				; two view rows lower, cut by OP_CUT: the emulators do not
+	lea	hs2x_bb,a2			; agree on the last rows of a scaled object (floor seen under it)
 	tst.w	HS_CUR(a3)
 	beq.s	.bb1
 	addq.l	#8,a2
@@ -972,5 +992,12 @@ hud_op:
 	subi.l	#OP_SHAD,d1
 	movem.l	(a7)+,d2-d3/d7
 	dbf	d7,.obj
+	move.l	d3,d1				; OP_CUT, before the weapon (the first object): below the view
+	addi.w	#(2*FB3D_H)-1,d1		; (VC > YPOS, CC = 2), branch to the next one
+	lsl.l	#3,d1
+	ori.l	#((((OP_HUD+32)>>3)&$FF)<<24)|(2<<14)|BRANCHOBJ,d1
+	move.l	#(OP_HUD+32)>>11,OP_CUT
+	move.l	d1,OP_CUT+4
+	move.l	#OP_CUT,d1
 	movea.l	(a7)+,a3
 .ret:	rts

@@ -28,6 +28,7 @@ Q_CAMX	equ	3
 Q_CAMY	equ	4
 Q_COS	equ	5			; direction vector, 256 = 1
 Q_SIN	equ	6
+Q_CAMH	equ	7			; height of the eye * 16 (signed; r3d.s)
 Q_TEX	equ	8			; texture cache: slot*4096 + column*64 + row, palette index
 Q_COLS	equ	11			; column buffer (32 bytes per column)
 Q_PAL	equ	12			; 32 longs: 16 colours + 16 shaded colours (RGB16 twice; 0: transparent)
@@ -193,14 +194,16 @@ r3d_frame:
 	store	r1,(r15+27)
 	movei	#$10000|(SCR_W*16),r1		; 32 bytes per column
 	store	r1,(r15+15)			; B_COUNT
-	movei	#PATDSEL,r8
+	moveq	#1,r8
+	shlq	#16,r8				; PATDSEL
 	store	r8,(r19)
 	BWAIT
 	store	r2,(r15)
 	moveq	#0,r3				; y
 	movei	#.run,r9
-	movei	#SCR_W,r10
+	moveq	#SCR_W/64,r10
 	movei	#.bgend,r11
+	shlq	#6,r10
 .run:	load	(r5),r2				; colour
 	addqt	#4,r5
 	load	(r5),r4				; rows
@@ -259,23 +262,23 @@ face:
 	sub	r16,r1
 	loadw	(r15),r2
 	addqt	#2,r15
-	sub	r17,r2
-	movei	#cam,r0
+	sub	r17,r2				; (r0: still cam)
 	move	pc,r31
 	jump	t,(r0)
 	addq	#6,r31
 	move	r3,r25				; D2
 	move	r4,r26				; L2
-	movei	#128*16,r27			; u2
-	; texture (the record's copy of the descriptor: 8 strip numbers at +16), shade, layer
+	moveq	#1,r27				; u2 = 128 * 16
+	shlq	#11,r27
+	; texture (the record's copy of the descriptor: 8 strip numbers at +16), slope, layer
 	move	r15,r28
 	addqt	#8,r28				; descriptor address
-	loadw	(r15),r0			; shade
+	loadw	(r15),r0			; slope
 	addqt	#2,r15
 	cmpq	#0,r0
 	jr	eq,.nosh
 	nop
-	bset	#0,r28				; bit 0: shaded (descriptor addresses are even)
+	bset	#0,r28				; bit 0: sloped (descriptor addresses are even)
 .nosh:	loadw	(r15),r0			; flags
 	addqt	#22,r15				; next face (records of 32 bytes)
 	moveq	#1,r1
@@ -287,7 +290,7 @@ face:
 	movei	#next_face,r12
 	move	r22,r1
 	move	r25,r2
-	movei	#NEAR,r0
+	moveq	#NEAR,r0
 	sub	r0,r1
 	sub	r0,r2
 	move	pc,r31
@@ -313,8 +316,8 @@ face:
 	movei	#sdiv,r9
 	movei	#160*256,r13
 	move	r23,r1
-	movei	#160,r0
-	imult	r0,r1
+	movei	#160,r10
+	imult	r10,r1
 	shlq	#8,r1
 	move	r22,r2
 	move	pc,r30
@@ -323,8 +326,7 @@ face:
 	add	r13,r1
 	move	r1,r23				; sx1 (8.8)
 	move	r26,r1
-	movei	#160,r0
-	imult	r0,r1
+	imult	r10,r1
 	shlq	#8,r1
 	move	r25,r2
 	move	pc,r30
@@ -332,9 +334,10 @@ face:
 	addq	#6,r30
 	add	r13,r1
 	move	r1,r26				; sx2
-	movei	#$400000,r1
+	moveq	#1,r1
+	shlq	#22,r1
+	move	r1,r2
 	div	r22,r1
-	movei	#$400000,r2
 	or	r1,r1				; (scoreboard: two divides)
 	div	r25,r2
 	move	r1,r22				; iz1
@@ -368,7 +371,8 @@ face:
 	move	r0,r27
 .ordered:
 	; columns [xa, xb)
-	movei	#128,r0
+	moveq	#1,r0
+	shlq	#7,r0
 	move	r23,r10
 	add	r0,r10
 	sharq	#8,r10				; xa
@@ -379,7 +383,8 @@ face:
 	jr	pl,.xa0
 	nop
 	moveq	#0,r10
-.xa0:	movei	#SCR_W,r0
+.xa0:	moveq	#SCR_W/64,r0
+	shlq	#6,r0
 	cmp	r0,r11
 	jr	mi,.xb0
 	nop
@@ -469,11 +474,15 @@ list_end:
 pass2:
 	movei	#B_CMD,r19
 	BWAIT					; (the background is finished)
-	load	(r14+Q_FB),r20
+	load	(r14+Q_CAMH),r20
 	load	(r14+Q_COLS),r22
+	moveta	r20,r13				; r13'
 	load	(r14+Q_TEX),r16
-	movei	#SCR_W*2,r19
-	movei	#SCR_W/2,r21
+	load	(r14+Q_FB),r20
+	moveq	#SCR_W/64,r19
+	moveq	#SCR_W/64,r21
+	shlq	#7,r19				; SCR_W * 2
+	shlq	#5,r21				; SCR_W / 2
 	movei	#g3_buf,r14
 	movei	#$3C3C3C3C,r28
 	movei	#g3_buf2,r0
@@ -594,7 +603,7 @@ pair:
 ; vertically (rows 0-79 -> 50-149); its depth units x 256 are our iz.
 ; Per sprite: r8 first source row (16.16), r10 first row in the frame, r11 rows, r12 / r17 source
 ; steps (rows, columns), r15 palette, r16 graphics, r18 source column in g3_buf, r23 z, r24 column
-; entry, r25 source column (16.16), r26 columns left, r27 x, r31 flags
+; entry, r25 source column (16.16), r26 columns left, r27 x, r31 flags; r20 = nexts
 	movei	#G_ARG,r15
 	load	(r15),r15
 	nop
@@ -603,7 +612,12 @@ pair:
 	movei	#g3_fend,r0
 	jump	eq,(r0)
 	nop
+	load	(r15),r0			; frame (Q_FB = 0)
+	load	(r15+Q_COLS),r1
 	load	(r15+Q_SPR),r22
+	moveta	r0,r0				; r0'
+	moveta	r1,r1				; r1'
+	movei	#nexts,r20
 sprite:
 	loadw	(r22),r1			; x
 	shlq	#16,r1
@@ -637,20 +651,20 @@ sprite:
 	shlq	#2,r26
 	add	r5,r26
 	shrq	#1,r26				; wp = w * 2.5 (pixels)
-	movei	#.nexts,r0
-	jump	eq,(r0)
+	jump	eq,(r20)
 	nop
 	move	r6,r11
 	shlq	#2,r11
 	add	r6,r11
 	shrq	#2,r11				; hp = h * 1.25
-	jump	eq,(r0)
+	jump	eq,(r20)
 	nop
 	shlq	#8,r23				; z -> our iz units
 	; source steps (16.16): column = 64 / wp, row = 64 / hp
-	movei	#64<<16,r17
+	moveq	#1,r17
+	shlq	#22,r17				; 64 << 16
+	move	r17,r12
 	div	r26,r17
-	movei	#64<<16,r12
 	or	r17,r17
 	div	r11,r12
 	movei	#g3_pal,r15
@@ -681,8 +695,7 @@ sprite:
 	nop
 	move	r0,r11
 .ch:	cmpq	#1,r11
-	movei	#.nexts,r0
-	jump	mi,(r0)
+	jump	mi,(r20)
 	nop
 	move	r7,r10
 	mult	r19,r10
@@ -702,22 +715,18 @@ sprite:
 	addq	#6,r30
 	move	r1,r25				; source column after the cut
 	moveq	#0,r27
-.cx:	movei	#SCR_W,r0
+.cx:	moveq	#SCR_W/64,r0
+	shlq	#6,r0
 	sub	r27,r0				; columns up to the right edge
 	cmp	r26,r0
 	jr	pl,.cw
 	nop
 	move	r0,r26
 .cw:	cmpq	#1,r26
-	movei	#.nexts,r0
-	jump	mi,(r0)
+	jump	mi,(r20)
 	nop
-	movei	#G_ARG,r1
-	load	(r1),r1
-	movei	#Q_COLS*4,r0
-	add	r1,r0
-	load	(r0),r24
-	load	(r1),r1				; (Q_FB = 0)
+	movefa	r1,r24
+	movefa	r0,r1
 	move	r27,r0
 	add	r1,r10
 	shlq	#5,r0
@@ -799,7 +808,7 @@ sprite:
 .a1:	movei	#.scol,r0
 	jump	ne,(r0)
 	nop
-.nexts:	addqt	#16,r22
+nexts:	addqt	#16,r22
 	subq	#1,r21
 	movei	#sprite,r0
 	jump	ne,(r0)
@@ -923,19 +932,23 @@ htex:
 .u:	jump	t,(r30)
 	nop
 
-; draw: a wall column centred on the view: r11 = height, r2 = texture column, r3 = descriptor |
-; shaded (bit 0), r6 = its place in the first row of the frame, r10 = loop (0 word, 1 word
+; draw: a wall column, centred on the view when the eye is halfway up (else h * H / 64 rows lower,
+; H = the eye's height + the wall's own at this texture column if it is sloped): r11 = height h,
+; r2 = texture column, r3 = descriptor | sloped (bit 0), r6 = its place in the first row of the frame, r10 = loop (0 word, 1 word
 ; transparent, 2 long, 3 long transparent, 4 phrase: r25 = texture column of its right half,
 ; r8 = r3).
-; Return (r29). The height is made even: the loops draw two rows at a time.
+; Return (r29). The height is made even: the loops draw two rows at a time. So are the parts
+; cut at the top and at the bottom, one row out of the frame if needed (mem.inc FB3D_SIZE).
 ; Far walls: one texel of 2 or 4 is enough (r17: 1, 2).
 ; Uses r0-r7, r9-r13, r15, r17, r27, r30.
 draw:
 	addqt	#1,r11
-	movei	#128<<16,r12			; v step (16.16: 128 texels)
+	moveq	#1,r12				; v step (16.16: 128 texels)
+	shlq	#23,r12
+	moveq	#1,r0
 	bclr	#0,r11
 	moveq	#0,r17
-	movei	#64,r0
+	shlq	#6,r0
 .far:	cmp	r11,r0
 	jr	mi,.near
 	nop
@@ -945,11 +958,55 @@ draw:
 	jr	ne,.far
 	shrq	#1,r0
 .near:	div	r11,r12
-.tex:	moveq	#1,r4
-	move	r3,r1
-	and	r3,r4				; shaded
+	movefa	r13,r5				; H * 16
+	btst	#0,r3
+	jr	eq,.flat
+	move	r3,r4
+	subq	#5,r4				; + e1 + (e2 - e1) * column / 256 (words before the
+	load	(r4),r4				; descriptor)
+	move	r4,r9
+	shlq	#16,r9
+	sharq	#12,r4
+	sharq	#12,r9
+	sub	r4,r9
+	imult	r2,r9
+	add	r4,r5
+	sharq	#8,r9
+	add	r9,r5
+.flat:	move	r11,r0
+	movei	#SCR_H/2,r7
+	shrq	#1,r0
+	imult	r11,r5
+	sub	r0,r7
+	sharq	#10,r5
+	moveq	#0,r13				; v
+	add	r5,r7				; top = 100 - h/2 + h * H / 64
+	jr	pl,.top
+	move	r7,r0
+	neg	r0				; rows above the view (v step / 4 < 65536: h > 8)
+	move	r12,r13
+	bclr	#0,r0
+	shrq	#2,r13
+	add	r0,r7				; (0 or -1)
+	mult	r0,r13
+	sub	r0,r11
+	shlq	#2,r13
+.top:	movei	#SCR_H+1,r0			; rows = min(h, 200 - top, made even)
+	sub	r7,r0
+	bclr	#0,r0
+	cmp	r0,r11
+	jr	mi,.rows
+	nop
+	move	r0,r11
+.rows:	cmpq	#1,r11
+	jump	mi,(r29)			; none
+	imult	r19,r7
+	moveta	r13,r12				; r12'
+	add	r7,r6
+	sub	r19,r6				; (one row up: the loops add the pitch first)
+.tex:	move	r3,r1
 	move	r2,r0
-	sub	r4,r1
+	bclr	#0,r1
 	shrq	#6,r0				; strip pair 0..3
 	movei	#63,r5
 	shlq	#2,r0
@@ -966,10 +1023,9 @@ draw:
 	movei	#g3_exp,r9			; expand for this distance
 	shlq	#2,r17
 	add	r17,r9
-	move	r1,r30				; the buffer's contents: distance, both columns, shaded
+	move	r1,r30				; the buffer's contents: distance, both columns
 	shlq	#11,r17
 	shrq	#5,r30
-	or	r4,r17
 	or	r30,r17
 	move	r0,r30
 	shlq	#14,r30
@@ -987,10 +1043,8 @@ draw:
 	jump	eq,(r7)
 	move	r5,r14
 	move	r17,r18
-	shlq	#6,r4
 	movei	#g3_pal,r15
 	move	r1,r17
-	add	r4,r15				; palette (normal / shaded)
 	move	r0,r1
 	add	r16,r17
 	add	r16,r1
@@ -1020,28 +1074,9 @@ draw:
 	moveq	#0,r17
 .right:	move	r14,r15
 	move	r27,r14
-.place:	; top = 100 - h/2, clipped
-	move	r11,r7
-	movei	#SCR_H/2,r0
-	shrq	#1,r7
-	moveq	#0,r13				; v
-	sub	r7,r0
-	jr	pl,.top
-	nop
-	neg	r0				; rows above the view (h > 200: v step < 65536)
-	move	r12,r13
-	mult	r0,r13
-	sub	r0,r11
-	moveq	#0,r0
-.top:	movei	#SCR_H,r7			; rows = min(h, 200 - top)
-	sub	r0,r7
-	mult	r19,r0
-	cmp	r7,r11
-	jr	pl,.rows
-	add	r0,r6
-	move	r11,r7
-.rows:	shlq	#2,r10
-	sub	r19,r6				; (one row up: the loops add the pitch first)
+.place:	move	r11,r7
+	movefa	r12,r13
+	shlq	#2,r10
 	add	r10,r1
 	load	(r1),r9
 	movei	#G_HIDATA,r4

@@ -747,6 +747,31 @@ Autres contrôles : `r3dcheck` sur les 44 niveaux (une image du niveau 9 à 1,07
 dans le même plan ; le contrôle admet maintenant les deux sens de l'arrondi, niveau 9 relancé : OK), hwcheck, `emucheck`
 et `--game`, fins de zone, fins de partie, démo et mots de passe. Pas encore essayé dans BigPEmu ni sur console.
 
+## 2026-12-28 — retours de jeu : saut, secousses, arme, inventaire
+
+- **Hauteur du regard** (`r3d.s`, `gpu3d.s` `draw`) : en saut (A + haut), accroupi (A + bas) ou projeté par un
+  tir, le sol et les ennemis bougeaient mais pas les murs. Le jeu dessine un mur de `h` lignes `h * H / 64` lignes
+  plus bas (`$D202`, H = `-$71E6`) : le rendu GPU le fait aussi. H est interpolé entre deux vues comme la caméra, et
+  les sprites avec lui.
+- **Escaliers** : `-$6E8E`, pris jusqu'ici pour une ombre, est la hauteur ajoutée à chaque bout du mur (deux octets
+  signés). Les murs des escaliers en colimaçon sont maintenant en pente, et ne sont plus assombris.
+  Reste une différence : le jeu met une couleur unie (`$D074`) au-dessus et au-dessous de ces murs ; ici on voit le
+  ciel et le sol (le programme GPU est presque plein : 3 968 octets, 4 032 en version diag, limite 4 064).
+- **Ligne sous l'arme** (`hud_op`) : l'arme, agrandie par l'OP, s'arrêtait une ligne avant le bas de la vue, selon sa
+  hauteur (elle change en marchant) et selon l'émulateur : à une hauteur paire, la ligne vide se voit dans Virtual
+  Jaguar mais ni dans MAME ni dans jagrun. L'arme est maintenant deux lignes plus bas, et un objet de branchement
+  (`OP_CUT`, VC > bas de la vue) coupe ce qui dépasse : le résultat ne dépend plus de l'arrondi.
+- **Balancement en marchant** : le jeu ne le lance qu'à la vitesse $28, presque la vitesse maximale (environ 130
+  VBlanks après l'appui). Le seuil est maintenant 4 (`recomp/config.py`, `$EC38`). Différence voulue avec l'original.
+- **Changement d'arme** (`hud_weap`) : la nouvelle arme gardait l'image de l'ancienne. Ses tuiles sont chargées quand
+  l'arme est descendue hors du panneau, donc sans être vues ; l'image est refaite quand elle remonte.
+- **Inventaire** (touche C) : C fait tourner les cinq cases, celle du milieu est en service. Le bandeau n'était pas
+  redessiné (`hud_build` : signature en somme simple, la même quand des sprites échangent leurs places). La case du
+  milieu a un cadre orange (sa grille est orange dans l'original).
+- `r3dcheck.py` : saute et s'accroupit aussi ; dans les niveaux qui ont un escalier, le quart des vues y est pris.
+- `weapcheck.py` (nouveau) : prend les huit armes avec C et marche ; chacune a sa propre image et couvre la dernière
+  ligne de la vue, sans dépasser.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

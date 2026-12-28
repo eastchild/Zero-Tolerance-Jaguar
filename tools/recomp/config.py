@@ -63,6 +63,9 @@ PRE = {
     # the fades around the game loop: no new view for more than r3d_alive VBlanks, the 3D stays (else
     # the original's dashboard shows in 2D)
     **{a: ["jsr\tr3d_enter"] for a in (0x0013F6, 0x001964)},     # first view (new level, next commando)
+    # walking sway of the weapon and the view: from a speed of 4, not $28 (nearly the top speed: 2 s
+    # after the key is pressed). The branch after the comparison takes this one's result
+    0x00EC38: ["cmpi.w\t#4,d0"],
     0x001A44: ["st\tr3d_hold"],                                  # end of a zone: fade out
     0x001A48: ["sf\tr3d_hold", "clr.w\tr3d_alive"],              # black: 2D from now on
     # its three waits for a VBlank before it sets the scroll values: not needed in the 3D view
