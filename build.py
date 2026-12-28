@@ -2,7 +2,7 @@
 
 python build.py            recompile the game code + assemble + cartridge -> build/zt.j64
 python build.py --norecomp reuse build/gen (Jaguar side only)
-python build.py --release  also copy it to ../output, with the date and time in its name: once checked
+python build.py --release  also copy it to ../output (replaces the previous one): once checked
 
 Needs JagStudio (JAGSTUDIO = its buildfiles directory) and the original Mega Drive ROM
 "Zero Tolerance (USA, Europe).md" in this directory or its parent (or ZT_MDROM).
@@ -15,7 +15,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JS = os.environ.get("JAGSTUDIO", r"D:\source_codes\jagstudio\buildfiles")
@@ -231,7 +230,7 @@ def main():
             sys.exit("not released: test build (%s)" % " ".join(test_opts))
         outdir = os.path.join(os.path.dirname(HERE), "output")
         os.makedirs(outdir, exist_ok=True)
-        name = "Zero Tolerance (Jaguar)%s %s.j64" % (" DIAG" if diag else "", time.strftime("%Y-%m-%d %Hh%M"))
+        name = "Zero Tolerance (Jaguar)%s.j64" % (" DIAG" if diag else "")
         shutil.copy(j64, os.path.join(outdir, name))
         print("released: %s" % name)
 

@@ -6,14 +6,14 @@ Thank you for testing! There are two ROMs, both 4 MB:
 
 | File | Purpose |
 |------|---------|
-| `Zero Tolerance (Jaguar) <date>.j64` | The game. |
-| `Zero Tolerance (Jaguar) DIAG <date>.j64` | The same game with diagnostic indicators (see below). |
+| `Zero Tolerance (Jaguar).j64` | The game. |
+| `Zero Tolerance (Jaguar) DIAG.j64` | The same game with diagnostic indicators (see below). |
 
-`<date>` is the build date and time (for example `2026-12-28 15h30`): it identifies the version.
+The names stay the same from one version to the next: note the date you received the files.
 
 ## Installation
 
-- **SkunkBoard**: `jcp "Zero Tolerance (Jaguar) DIAG <date>.j64"`. Turn the console off before plugging in
+- **SkunkBoard**: `jcp "Zero Tolerance (Jaguar) DIAG.j64"`. Turn the console off before plugging in
   the board's power supply.
 - **Flash cartridge** (GameDrive, etc.): copy the `.j64` file and run it like any other ROM.
 - Test the **DIAG** ROM first, then the normal one.
@@ -102,7 +102,7 @@ measure.
 
 Please tell us:
 - the console (PAL or NTSC) and the cartridge or board used;
-- the full name of the file tested, including the date;
+- which ROM you tested (normal or DIAG) and the date you received it;
 - what you saw (photos or video welcome) and the values of the measurement line.
 
 ---
@@ -115,14 +115,14 @@ Merci de tester ! Deux ROM sont fournies, toutes deux de 4 Mo :
 
 | Fichier | Rôle |
 |---------|------|
-| `Zero Tolerance (Jaguar) <date>.j64` | Le jeu. |
-| `Zero Tolerance (Jaguar) DIAG <date>.j64` | Le même jeu, avec des indicateurs de diagnostic (voir plus bas). |
+| `Zero Tolerance (Jaguar).j64` | Le jeu. |
+| `Zero Tolerance (Jaguar) DIAG.j64` | Le même jeu, avec des indicateurs de diagnostic (voir plus bas). |
 
-`<date>` est la date et l'heure de fabrication (par exemple `2026-12-28 15h30`) : elle identifie la version.
+Les noms ne changent pas d'une version à l'autre : notez la date à laquelle vous avez reçu les fichiers.
 
 ### Installation
 
-- **SkunkBoard** : `jcp "Zero Tolerance (Jaguar) DIAG <date>.j64"`. Éteignez la console avant de brancher
+- **SkunkBoard** : `jcp "Zero Tolerance (Jaguar) DIAG.j64"`. Éteignez la console avant de brancher
   l'alimentation de la carte.
 - **Cartouche flash** (GameDrive, etc.) : copier le `.j64` et le lancer comme une ROM normale.
 - Testez d'abord la ROM **DIAG**, puis la ROM normale.
@@ -216,5 +216,5 @@ justement ce que nous voulons mesurer.
 
 Indiquez :
 - la console (PAL ou NTSC) et la cartouche ou carte utilisée ;
-- le nom complet du fichier testé, date comprise ;
+- la ROM testée (normale ou DIAG) et la date à laquelle vous l'avez reçue ;
 - ce que vous avez vu (photos ou vidéo bienvenues) et les valeurs de la ligne de mesure.

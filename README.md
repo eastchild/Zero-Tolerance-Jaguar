@@ -64,7 +64,7 @@ Requirements:
 ```
 python build.py              # recompile the game and build build/zt.j64 (4 MB cartridge image)
 python build.py --norecomp   # faster: keep the game code already translated
-python build.py --release    # also copy the ROM to ../output, with the date in its name
+python build.py --release    # also copy the ROM to ../output (replaces the previous one)
 ```
 
 With the environment variable `ZT_DIAG=1`, the build is the diagnostic ROM for console testers: start-up
@@ -156,7 +156,7 @@ Prérequis :
 ```
 python build.py              # recompile le jeu et produit build/zt.j64 (image de cartouche de 4 Mo)
 python build.py --norecomp   # plus rapide : garde le code du jeu déjà traduit
-python build.py --release    # copie aussi la ROM dans ../output, avec la date dans son nom
+python build.py --release    # copie aussi la ROM dans ../output (remplace la précédente)
 ```
 
 Avec la variable d'environnement `ZT_DIAG=1`, on obtient la ROM de diagnostic pour les testeurs sur console :

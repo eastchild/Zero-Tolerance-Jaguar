@@ -678,7 +678,7 @@ fait environ 11.
   `work/`), et `explore_script.txt` dans `tools/`. Sans trace, `build.py` s'arrête (il produisait une ROM à
   laquelle il manquait 25 points d'entrée). `work/` ne contient plus rien d'indispensable.
 - **`build.py`** : s'arrête si la ROM Mega Drive n'est pas la bonne. `../output` n'est plus écrit à chaque
-  construction, mais par `--release`, avec la date et l'heure dans le nom.
+  construction, mais par `--release` (sans date dans le nom : la ROM précédente est remplacée).
 - **Plantage en ROM DIAG** (`diag.s` `diag_fatal`) : bordure violette, dernière image, et
   `E<fatal_code> <fatal_pc> <fatal_info>` en hexadécimal (E01 : saut vers l'adresse inconnue
   `fatal_info` ; sinon numéro du vecteur). La ROM normale reste sur l'écran rouge.
@@ -712,7 +712,7 @@ fait environ 11.
 
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
-1. Envoyer les deux ROM datées et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
+1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
    l'écran titre).
 2. Rendu 2D par calques : fait (sprites, parcours des tuiles, retour 2D après la 3D vérifié
    sur la carte et le moniteur). Ajuster selon les valeurs F des testeurs ; L2 attend
