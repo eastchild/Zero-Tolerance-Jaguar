@@ -44,7 +44,7 @@ slower: 5 to 8 game steps per second.
 
 Testing is done in jagrun (jaguar-tools), MAME, Virtual Jaguar and JagMCP; earlier builds were also
 played in BigPEmu. **The port has not been tried on a real console yet**: tests are welcome, see the
-[test sheet](docs/FICHE_TEST.md) (in French).
+[test sheet](docs/FICHE_TEST.md).
 
 ### Controls
 
@@ -136,7 +136,7 @@ jeu par seconde.
 
 Les tests se font avec jagrun (jaguar-tools), MAME, Virtual Jaguar et JagMCP ; des versions précédentes ont
 aussi été jouées dans BigPEmu. **Le portage n'a pas encore été essayé sur une vraie console** : les essais
-sont les bienvenus, voir la [fiche de test](docs/FICHE_TEST.md).
+sont les bienvenus, voir la [fiche de test](docs/FICHE_TEST.md#français).
 
 ### Commandes
 

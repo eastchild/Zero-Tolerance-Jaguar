@@ -1,4 +1,115 @@
-# Zero Tolerance Jaguar : fiche de test sur console
+# Zero Tolerance Jaguar: console test sheet
+
+**English** · [Français](#français)
+
+Thank you for testing! There are two ROMs, both 4 MB:
+
+| File | Purpose |
+|------|---------|
+| `Zero Tolerance (Jaguar) <date>.j64` | The game. |
+| `Zero Tolerance (Jaguar) DIAG <date>.j64` | The same game with diagnostic indicators (see below). |
+
+`<date>` is the build date and time (for example `2026-12-28 15h30`): it identifies the version.
+
+## Installation
+
+- **SkunkBoard**: `jcp "Zero Tolerance (Jaguar) DIAG <date>.j64"`. Turn the console off before plugging in
+  the board's power supply.
+- **Flash cartridge** (GameDrive, etc.): copy the `.j64` file and run it like any other ROM.
+- Test the **DIAG** ROM first, then the normal one.
+
+## Controls
+
+| Jaguar | Game |
+|--------|------|
+| D-pad | Move forward and back, turn |
+| B | Fire |
+| A, C | The Mega Drive's A and C actions |
+| Pause or Option | Start (map, skip screens) |
+
+## What we want to know
+
+1. **Does the game start?** Logos, title, introduction, commando selection, briefing.
+2. **The 3D view**: does it fill the screen? Do the walls show the "DOCKBRIDGE ROOM 2" textures and the
+   doors? Does the sky show the stars and the orange planet? The textures are smoothed (softened
+   diagonals): do any walls have the wrong texture, especially when you arrive in a new level?
+3. **The weapon and the HUD**: the weapon at the bottom centre, the inventory at the top, the counters at
+   the bottom, the commando's portrait above the left counter.
+4. **Speed** (DIAG ROM, see below): write down the measurement line:
+   - on the **title screen** (the large scrolling "ZERO TOLERANCE", with the character);
+   - in the game, while moving forward and while turning.
+5. **The save**: after completing a level, turn the console off and on again: the password must appear in
+   the options (Password), and a new game must start from that level. \* + # + Option on the title screen
+   erases the save.
+6. **Sound**: the music of the introduction and the levels, the sound effects and the voices (samples).
+   The tone is simpler than on the Mega Drive on purpose (pure tones, no FM synthesis): what matters is
+   that the melody is correct and complete. Note any wrong or missing notes, crackling or dropouts, and
+   whether the music, the effects or the voices are too loud or too quiet compared with each other.
+7. **Any defect**: black screen, frozen picture, stripes, flicker, wrong colours, crash. Note when it
+   happens, and say whether the console is PAL or NTSC.
+
+## The DIAG ROM
+
+### Border colour
+
+The background colour, visible in the borders of the picture, shows the stage reached:
+
+| Colour | Stage reached |
+|--------|---------------|
+| red | the program is running, video is on |
+| yellow | the game is running |
+| green | a game picture (2D screens) has been displayed |
+| cyan | the game has entered the 3D view |
+| white | a 3D picture has been displayed (everything works) |
+| **purple** | the game has **crashed** (see below) |
+
+- If the colour **blinks** (black for a moment every half second), the program is alive.
+- If it is **steady** (and not purple), the program is stuck.
+- **If the screen is black**, note the colour and whether it blinks: that tells us where it stops.
+
+### If the game crashes
+
+The border turns purple, the last picture stays on screen, and the top line is replaced by a code such as
+`E04 001000 000000`. **Take a photo of the screen, or copy the whole line** (digits and letters A to F), and
+tell us what you were doing: the level and the action in progress. This is what lets us find the cause.
+
+With the normal ROM, a crash only gives a steady red screen: in that case, do the same thing again with the
+DIAG ROM.
+
+### Measurement line
+
+A line such as `F29 G12 C47 P99 A218` appears at the top left of the picture and is updated every second:
+
+| Code | Meaning |
+|------|---------|
+| F | pictures displayed per second (3D view, and also the 2D screens: title, menus) |
+| G | game steps per second in 3D (the original game does about 11) |
+| C | % of the time the 68000 is waiting (so free) |
+| P | % of the time the GPU is drawing the 3D view (may go slightly over 100 because of rounding) |
+| A | sound: samples produced per second, in hundreds (expected: about 218) |
+
+Write down:
+- **F on the title screen** (in an emulator: about `F30`);
+- the values **in a corridor, moving forward** and **while turning** (depending on the emulator: from
+  `F14 G10 C0`, the closest to the console, to `F47 G12 C54`);
+- the value of **A**, on the title screen and in the game: if it is far from 218, the sound will be too low
+  and slowed down (below), or too high and sped up (above).
+
+Take a photo if you can. The console should be slower than the emulator: that is exactly what we want to
+measure.
+
+## Feedback
+
+Please tell us:
+- the console (PAL or NTSC) and the cartridge or board used;
+- the full name of the file tested, including the date;
+- what you saw (photos or video welcome) and the values of the measurement line.
+
+---
+
+## Français
+
+**[English](#zero-tolerance-jaguar-console-test-sheet)** · Français
 
 Merci de tester ! Deux ROM sont fournies, toutes deux de 4 Mo :
 
@@ -9,14 +120,14 @@ Merci de tester ! Deux ROM sont fournies, toutes deux de 4 Mo :
 
 `<date>` est la date et l'heure de fabrication (par exemple `2026-12-28 15h30`) : elle identifie la version.
 
-## Installation
+### Installation
 
 - **SkunkBoard** : `jcp "Zero Tolerance (Jaguar) DIAG <date>.j64"`. Éteignez la console avant de brancher
   l'alimentation de la carte.
 - **Cartouche flash** (GameDrive, etc.) : copier le `.j64` et le lancer comme une ROM normale.
 - Testez d'abord la ROM **DIAG**, puis la ROM normale.
 
-## Commandes
+### Commandes
 
 | Jaguar | Jeu |
 |--------|-----|
@@ -25,7 +136,7 @@ Merci de tester ! Deux ROM sont fournies, toutes deux de 4 Mo :
 | A, C | Actions A et C de la Mega Drive |
 | Pause ou Option | Start (carte, passer les écrans) |
 
-## Ce que nous voulons savoir
+### Ce que nous voulons savoir
 
 1. **Le jeu démarre-t-il ?** Logos, titre, introduction, choix du commando, briefing.
 2. **La vue 3D** : s'affiche-t-elle en plein écran ? Les murs portent-ils bien les textures
@@ -48,9 +159,9 @@ Merci de tester ! Deux ROM sont fournies, toutes deux de 4 Mo :
 7. **Tout défaut** : écran noir, image figée, bandes, scintillement, couleurs fausses, plantage.
    Notez à quel moment il se produit. Indiquez si la console est PAL ou NTSC.
 
-## La ROM DIAG
+### La ROM DIAG
 
-### Couleur de la bordure
+#### Couleur de la bordure
 
 La couleur du fond, visible dans les bordures de l'image, indique l'étape atteinte :
 
@@ -68,7 +179,7 @@ La couleur du fond, visible dans les bordures de l'image, indique l'étape attei
 - Si elle est **fixe** (et pas violette), il est bloqué.
 - **En cas d'écran noir**, notez la couleur et si elle clignote : cela nous dit où il s'arrête.
 
-### Si le jeu plante
+#### Si le jeu plante
 
 La bordure devient violette, la dernière image reste affichée et la ligne du haut est remplacée par
 un code comme `E04 001000 000000`. **Prenez l'écran en photo, ou recopiez toute la ligne** (chiffres et
@@ -78,7 +189,7 @@ de trouver la cause.
 Avec la ROM normale, un plantage donne seulement un écran rouge fixe : refaites alors la même chose
 avec la ROM DIAG.
 
-### Ligne de mesure
+#### Ligne de mesure
 
 En haut à gauche de l'image s'affiche une ligne comme `F29 G12 C47 P99 A218`, mise à jour chaque
 seconde :
@@ -101,7 +212,7 @@ Notez :
 Si possible, prenez une photo. La console devrait être plus lente que l'émulateur : c'est
 justement ce que nous voulons mesurer.
 
-## Retour
+### Retour
 
 Indiquez :
 - la console (PAL ou NTSC) et la cartouche ou carte utilisée ;
