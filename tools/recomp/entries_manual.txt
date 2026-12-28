@@ -269,3 +269,8 @@
 00F2BE	# word pointer table at 00F250
 00F304	# word pointer table at 00F250
 0115CA	# code pointer table at 011430 (an rts)
+0CAC16	# text screens after $CAA4E, table at 0CB390 (E01 at the end of a zone, 2026-12-28): zone 1 done
+0CAD3C	# same: zone 2 done
+0CADD8	# same: before a demo
+0CAE7E	# same: zone 3 done, the end
+0CAF1A	# same: game over

@@ -159,14 +159,14 @@ def play(rom, mapfile, level, frames):
     c("set 68k a7=%X" % (int(c("regs 68k")["regs"]["a7"], 16) + 4))
     c("set 68k pc=%X" % s["zt_000D98"])
     for i in range(80):
-        if num("r3d_views", 2) > 1:
+        if num("r3d_views", 2):                                             # (one more Start opens the map)
             break
         if level:
             c("write %X %02X" % (MD_LEVEL, level))
         for k in ("b" if i % 3 == 0 else "pause", "none"):
             c("pad " + k)
             c("run %d" % (20 if k == "none" else 8))
-    c("run 60")
+    c("run 130")                                                            # the fade in
     rnd, worst = random.Random(level), (-1,)
     done = nbad = nfaces = nspr = nsee = 0
     for i in range(frames):

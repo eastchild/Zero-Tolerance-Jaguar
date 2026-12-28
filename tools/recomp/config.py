@@ -49,6 +49,11 @@ PRE = {
     0x00B9D2: ["jsr\tr3d_begin"],                                # view start (camera set)
     0x00B9D0: ["jsr\tr3d_end"],                                  # view done (rts of $B9A6)
     0x001442: ["jsr\tr3d_pace"],                                 # game loop: fixed rate
+    # the fades around the game loop: no new view for more than r3d_alive VBlanks, the 3D stays (else
+    # the original's dashboard shows in 2D)
+    **{a: ["jsr\tr3d_enter"] for a in (0x0013F6, 0x001964)},     # first view (new level, next commando)
+    0x001A44: ["st\tr3d_hold"],                                  # end of a zone: fade out
+    0x001A48: ["sf\tr3d_hold", "clr.w\tr3d_alive"],              # black: 2D from now on
     # its three waits for a VBlank before it sets the scroll values: not needed in the 3D view
     **{a: ["jsr\tr3d_nowait"] for a in (0x0014BA, 0x001520, 0x0015EC)},
     0x058978: ["jsr\tsave_pw"],                                  # password made: EEPROM (save.s)

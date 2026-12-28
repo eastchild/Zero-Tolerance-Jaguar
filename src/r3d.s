@@ -265,6 +265,19 @@ r3d_end:
 	movem.l	(a7)+,d0-d2/a0-a2
 	rts
 
+; before the first view of a level: 3D from it to the game loop (r3d_pace ends the hold). The game
+; clears the palette just after this view: done now, or the view would flash before its fade in.
+r3d_enter:
+	movem.l	d0/a0,-(a7)
+	st	r3d_hold
+	lea	cram,a0
+	moveq	#(64/2)-1,d0
+.c:	clr.l	(a0)+
+	dbf	d0,.c
+	st	cram_chg
+	movem.l	(a7)+,d0/a0
+	rts
+
 ; before each iteration of the game loop ($1442): one iteration every R3D_TICK VBlanks.
 ; The waiting time is used for the HUD and the sky (at least one sky column per iteration, more
 ; while there is time); then the wait is a stop (no RAM polling: less bus contention), with

@@ -692,6 +692,24 @@ fait environ 11.
 - Supprimés : sondes du son (`snd_probe`, registre `$4A`...), `cmp3d.py` et `ZT_ORIG3D`, `jag2md.py`,
   `viewtap.lua`, routines jamais appelées.
 
+### Ancien tableau de bord au début d'un niveau
+- Entre sa première vue et sa boucle, le jeu fait un fondu de plus de 30 VBlanks sans nouvelle vue :
+  `r3d_alive` tombait à 0 et l'écran d'origine s'affichait en 2D pendant une vingtaine de trames.
+  `r3d_enter` (avant la première vue, `$13F6` et `$1964`) garde la 3D jusqu'à la boucle, et noircit la
+  palette tout de suite (la vue apparaissait en pleines couleurs juste avant le fondu). De même pour le
+  fondu de fin de zone (`$1A44`). Vérifié trame par trame : début de niveau (NTSC, PAL), retour après la
+  mort d'un commando (NTSC, PAL), fin de zone, carte.
+- `r3dcheck.py` n'appuie plus sur Start après la première vue (cela pouvait ouvrir la carte).
+
+### Écrans de fin de zone et de fin de partie
+- Arrêt sur `E01` à la fin de chaque zone, à la fin de partie, avant une démo et au départ en zone 2 ou 3 :
+  5 des 6 routines de la table `$CB390` (appelée par `$CAA4E`) n'étaient pas traduites (`$CAC16 $CAD3C
+  $CADD8 $CAE7E $CAF1A`). Ajoutées à `entries_manual.txt`. Recherche de pointeurs vers les autres blocs de
+  code au-dessus de `$20000` : pas d'autre oubli.
+- Vérifié dans jagrun en forçant chaque cas : zones 1 et 2 (la zone suivante démarre), zone 3 (générique),
+  fin de partie dans les 3 zones, démo, départ en zones 2 et 3 ; textes passés avec Start ou lus jusqu'au
+  bout (zones 1 et 3, fin de partie en zones 1 et 3).
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM datées et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
