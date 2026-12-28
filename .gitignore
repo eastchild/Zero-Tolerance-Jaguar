@@ -1,0 +1,14 @@
+# built, or left by tests
+/build/
+/work/
+/snap/
+nvram/
+__pycache__/
+# disassembly of the game (analysis/zdis.py)
+/analysis/out/
+# ROMs
+*.j64
+*.smd
+*.gen
+*.rom
+Zero Tolerance*.md

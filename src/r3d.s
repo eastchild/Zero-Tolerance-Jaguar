@@ -1,0 +1,1226 @@
+; Zero Tolerance (Jaguar) - 3D view, 68000 side.
+; The original engine ($B9A6) still casts its 65 rays and selects the visible wall faces; its
+; rasteriser is replaced by r3d_face, which records each face (world corners, texture, shade)
+; for the GPU renderer (gpu3d.s).
+;
+; Pacing: the game logic is held to one iteration every R3D_TICK VBlanks (r3d_pace, before its
+; main loop); the GPU draws a frame every VBlank it can, with the camera interpolated between
+; the last two views and the faces of both (no holes at the screen edges while turning).
+;
+; Face record (32 bytes): x1,y1,x2,y2 (world 8.8; texture u=0 at corner 1), shade (-$6E8E),
+; flags (bit 0 see-through, bits 8-15 -$6E66), spare (4), the texture descriptor's 8 strip
+; numbers as they were for this view (the game animates some descriptors: blinking lamps; the
+; GPU must not read them live while the game changes them), turned into texture cache slots.
+;
+; The GPU draws the walls and the sprites, the blitter the ceiling and floor colours; the sky is an
+; object of its own under the frame (r3d_sky_op), whose pixels 0 are transparent.
+; Check: tools/r3dcheck.py draws the same frames in Python and compares them.
+
+	.68000
+
+R3D_MAXF	equ	256
+R3D_FREC	equ	32			; face record size
+R3D_TICK	equ	5			; VBlanks per game iteration (12 Hz NTSC; MD ~11 Hz)
+A6B		equ	ZRAM+$8000		; the game's a6
+R3D_MAXS	equ	48			; sprites per view
+; view slot: header (count, x, y, angle, cos, sin, sprite count, spare) + faces + sprites
+SLOT_FACES	equ	16
+SLOT_SPRS	equ	16+(R3D_FREC*R3D_MAXF)
+SLOT_SIZE	equ	SLOT_SPRS+(16*R3D_MAXS)
+R3D_NSLOT	equ	6			; current, previous, those of the frames drawn / queued
+
+;---------------------------------------------------------------------------- recording
+; start of a view ($B9D2): camera is the (adjusted) player position
+r3d_begin:
+	clr.w	r3d_nf
+	clr.w	r3d_ns
+	move.w	A6B-$7214,r3d_camx
+	move.w	A6B-$7212,r3d_camy
+	move.w	A6B-$71FC,r3d_cama
+	move.w	A6B-$7200,r3d_camc
+	move.w	A6B-$71FE,r3d_cams
+	rts
+
+; jump target replacing $CD06 (inside $CCB6, after clipping and the early exits)
+r3d_face:
+	moveq	#0,d6				; kind 0: solid
+	bsr	r3d_rec
+	; what $CCB6 does for the ray loop: rightmost column covered
+	move.w	A6B-$7198,d5
+	sub.w	A6B-$719C,d5
+	addq.w	#1,d5
+	ble.s	.ret
+	move.w	A6B-$7198,A6B-$718A
+.ret:	rts
+
+; jump target replacing $D60A (see-through faces)
+r3d_face_see:
+	move.w	A6B-$6E66,d6
+	lsl.w	#8,d6
+	ori.w	#1,d6
+	bsr	r3d_rec
+	rts
+
+; background fill ($7F92): nothing to do
+r3d_skip:
+	rts
+
+; jump target replacing $EDA0 (object sprite). In the original 128 x 80 view: d1 = left column,
+; d2 = top row, d4 = width (columns), d0 = height (rows), a1 = graphics (16 columns of 32
+; bytes), -$6F6C = depth (wall height units: 16384/distance), -$6F78 = mirrored,
+; -$6F6A = shade table ($ED50: none).
+; Record (16 bytes): x, y, w, h, z, flags (bit 0 mirrored, bit 1 shaded), graphics.
+r3d_sprite:
+	tst.w	d0
+	ble.s	.ret
+	tst.w	d4
+	ble.s	.ret
+	movem.l	d5/a5,-(a7)
+	move.w	r3d_ns,d5
+	cmpi.w	#R3D_MAXS,d5
+	bcc.s	.full
+	addq.w	#1,r3d_ns
+	lsl.w	#4,d5
+	lea	r3d_sprs,a5
+	adda.w	d5,a5
+	move.w	d1,(a5)+
+	move.w	d2,(a5)+
+	move.w	d4,(a5)+
+	move.w	d0,(a5)+
+	move.w	A6B-$6F6C,(a5)+
+	moveq	#0,d5
+	tst.w	A6B-$6F78
+	beq.s	.nm
+	moveq	#1,d5
+.nm:	cmpi.l	#$ED50,A6B-$6F6A
+	beq.s	.ns
+	ori.w	#2,d5
+.ns:	move.w	d5,(a5)+
+	.if	ZT_TEST				; test build: no smoothed copy (SPR_CACHE is
+	move.l	a1,(a5)+			; G2T_ZONE there)
+	.else
+	move.l	a1,-(a7)
+	bsr	spr_get				; its smoothed copy
+	move.l	a1,(a5)+
+	movea.l	(a7)+,a1
+	.endif
+.full:	movem.l	(a7)+,d5/a5
+.ret:	rts
+
+; record the current face, d6 = flags. Uses d5/a5 (free at both hook points).
+r3d_rec:
+	move.w	r3d_nf,d5
+	cmpi.w	#R3D_MAXF,d5
+	bcc	.full
+	addq.w	#1,r3d_nf
+	lsl.w	#5,d5				; * R3D_FREC
+	lea	r3d_faces,a5
+	adda.w	d5,a5
+	move.w	r3d_c1x,(a5)+
+	move.w	r3d_c1y,(a5)+
+	move.w	r3d_c2x,(a5)+
+	move.w	r3d_c2y,(a5)+
+	move.w	A6B-$6E8E,(a5)+
+	move.w	d6,(a5)+
+	clr.l	(a5)+
+	move.l	a4,-(a7)
+	movea.l	A6B-$7190,a4			; texture descriptor (Jaguar address): its strips now
+	move.l	(a4)+,(a5)+
+	move.l	(a4)+,(a5)+
+	move.l	(a4)+,(a5)+
+	move.l	(a4)+,(a5)+
+	movem.l	d0-d1/a0-a1,-(a7)		; strips -> texture cache slots (loaded: tex_get)
+	lea	-16(a5),a4
+	lea	tex_map,a0
+	lea	tex_stamp,a1
+	moveq	#8-1,d5
+.ts:	move.w	(a4),d0
+	andi.w	#$FF,d0
+	moveq	#0,d1
+	move.b	(a0,d0.w),d1
+	beq.s	.tl
+	subq.w	#1,d1
+	add.w	d1,d1
+	move.w	r3d_views,(a1,d1.w)		; used now
+	lsr.w	#1,d1
+	move.w	d1,(a4)+
+	dbf	d5,.ts
+	bra.s	.te
+.tl:	bsr	tex_get
+	move.w	d0,(a4)+
+	dbf	d5,.ts
+.te:	movem.l	(a7)+,d0-d1/a0-a1
+	movea.l	(a7)+,a4
+.full:	rts
+
+; end of a view (rts of $B9A6): store it in the free slot, it becomes the current view
+r3d_end:
+	movem.l	d0-d2/a0-a2,-(a7)
+	move.w	sr,-(a7)
+	move.w	#$2700,sr			; the VBlank reads the slots
+	; free slot: neither current nor previous, nor read by a GPU frame in flight (the one drawn,
+	; the one queued: they can span several views when the GPU is slow, as on the console)
+	moveq	#0,d0
+.f:	cmp.w	r3d_cur,d0
+	beq.s	.nx
+	cmp.w	r3d_prev,d0
+	beq.s	.nx
+	cmp.w	r3d_gu0,d0
+	beq.s	.nx
+	cmp.w	r3d_gu1,d0
+	beq.s	.nx
+	cmp.w	r3d_gq0,d0
+	beq.s	.nx
+	cmp.w	r3d_gq1,d0
+	bne.s	.got
+.nx:	addq.w	#1,d0
+	cmpi.w	#R3D_NSLOT,d0
+	blt.s	.f
+	bra	.drop				; none (the GPU stuck for 4 views): this view is dropped
+.got:	move.w	d0,d2
+	mulu	#SLOT_SIZE,d0
+	lea	r3d_slots,a1
+	adda.l	d0,a1
+	move.w	r3d_nf,(a1)+
+	move.w	r3d_camx,(a1)+
+	move.w	r3d_camy,(a1)+
+	move.w	r3d_cama,(a1)+
+	move.w	r3d_camc,(a1)+
+	move.w	r3d_cams,(a1)+
+	move.w	r3d_ns,(a1)+
+	addq.l	#2,a1
+	tst.w	tex_nz				; a wall with holes in this view? (the sky behind it)
+	beq.s	.nz
+	lea	tex_zero,a0
+	lea	tex_stamp+(2*TEX_NSLOT),a2
+	move.w	r3d_views,d0
+	moveq	#TEX_NSLOT-1,d1
+.z:	subq.l	#2,a2
+	tst.b	(a0,d1.w)
+	beq.s	.zn
+	cmp.w	(a2),d0
+	beq.s	.zy
+.zn:	dbf	d1,.z
+	bra.s	.nz
+.zy:	addq.w	#1,d0				; (this view's number, below)
+	move.w	d0,r3d_zview
+.nz:
+	; sprites (they go after the face area)
+	movem.l	a1,-(a7)
+	lea	SLOT_SPRS-SLOT_FACES(a1),a1
+	lea	r3d_sprs,a0
+	move.w	r3d_ns,d0
+	beq.s	.nos
+	subq.w	#1,d0
+.cs:	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	dbf	d0,.cs
+.nos:	movem.l	(a7)+,a1
+	lea	r3d_faces,a0
+	move.w	r3d_nf,d0
+	beq.s	.nof
+	subq.w	#1,d0
+.cf:	move.l	(a0)+,(a1)+			; R3D_FREC = 32 bytes
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	dbf	d0,.cf
+.nof:	tst.w	r3d_alive			; back from a 2D screen: the last view may be of another place,
+	bne.s	.al				; the camera must not come from it
+	move.w	#-1,r3d_cur
+.al:	move.w	r3d_cur,r3d_prev
+	move.w	d2,r3d_cur
+	move.l	jag_vbl,d0
+	move.l	d0,d1
+	sub.l	r3d_tcur,d1
+	cmpi.l	#1,d1
+	bge.s	.p1
+	moveq	#1,d1
+.p1:	cmpi.l	#30,d1
+	ble.s	.p2
+	moveq	#30,d1
+.p2:	move.w	d1,r3d_period
+	move.l	d0,r3d_tcur
+	addq.w	#1,r3d_views
+	.if	ZT_DIAG
+	moveq	#4,d0				; stage 4 (cyan): 3D mode
+	bsr	diag_stage
+	.endif
+	; sky panorama to (re)build: entering 3D mode (a new level) or another sky map
+	tst.w	r3d_alive
+	beq.s	.sky
+	move.l	A6B-$58E2,d0
+	cmp.l	r3d_skymap,d0
+	beq.s	.nsky
+.sky:	move.w	#1,r3d_skyreq			; built by r3d_pace (not here: interrupts are masked)
+	clr.w	r3d_vblk			; VRAM view area: blanked by the next view DMA (vdp.s)
+.nsky:	move.w	#30,r3d_alive			; stay in 3D mode while views keep coming
+.drop:	move.w	(a7)+,sr
+	movem.l	(a7)+,d0-d2/a0-a2
+	rts
+
+; before each iteration of the game loop ($1442): one iteration every R3D_TICK VBlanks.
+; The waiting time is used for the HUD and the sky (at least one sky column per iteration, more
+; while there is time); then the wait is a stop (no RAM polling: less bus contention), with
+; interrupts masked while testing so that a VBlank between the test and the stop is taken at once.
+r3d_pace:
+	move.l	d0,-(a7)
+	move.w	sr,-(a7)
+	tst.w	r3d_alive
+	beq.s	.wt
+	st	r3d_hold			; (our own work: up to 25 VBlanks for a whole HUD)
+	tst.w	r3d_skyreq
+	beq.s	.sk
+	clr.w	r3d_skyreq
+	bsr	sky_start
+	addq.w	#1,r3d_nsky			; statistics
+.sk:	tst.w	r3d_skycnt
+	beq.s	.hud
+	bsr	sky_col
+.hud:	bsr	hud_build
+	sf	r3d_hold
+.wt:	ori.w	#$0700,sr
+	move.l	jag_vbl,d0
+	sub.l	r3d_tick,d0
+	cmpi.l	#R3D_TICK,d0
+	bcc.s	.go
+	tst.w	r3d_skycnt
+	beq.s	.stop
+	move.w	(a7),sr				; time left: one more sky column
+	bsr	sky_col
+	bra.s	.wt
+.stop:
+	.if	ZT_DIAG				; diagnostic build: time spent waiting
+	bsr	diag_ts
+	move.l	d0,diag_t0
+	.endif
+	stop	#$2000				; until the next interrupt
+	.if	ZT_DIAG
+	bsr	diag_ts
+	sub.l	diag_t0,d0
+	bpl.s	.dpos
+	moveq	#0,d0				; (VBlank count wrapped: sample lost)
+.dpos:	add.l	d0,diag_idle
+	.endif
+	bra.s	.wt
+.go:	move.l	jag_vbl,r3d_tick
+	move.w	(a7)+,sr
+	move.l	(a7)+,d0
+	rts
+
+; in the game loop's waits for a VBlank ("until the count is no longer d0"): no wait in the 3D view,
+; whose frames read the scroll values once per VBlank anyway (r3d_kick). Saves almost one VBlank per
+; iteration. The game's own transfers have their own flag (-$7FFE), tested where it matters.
+r3d_nowait:
+	tst.w	r3d_alive
+	beq.s	.ret
+	not.w	d0
+.ret:	rts
+
+;---------------------------------------------------------------------------- GPU frame
+; VBlank (frame_start), 3D program loaded and idle: draw the current view.
+
+r3d_kick:
+	movem.l	d0-d7/a0-a3,-(a7)
+	move.w	r3d_cur,d0
+	bmi	.done
+	mulu	#SLOT_SIZE,d0
+	lea	r3d_slots,a0
+	adda.l	d0,a0				; current view
+	movea.l	a0,a1
+	move.w	r3d_prev,d0
+	bmi.s	.noprev
+	mulu	#SLOT_SIZE,d0
+	lea	r3d_slots,a1
+	adda.l	d0,a1				; previous view
+.noprev:
+	; interpolation factor f (0..256) = time since the current view / view period
+	move.l	jag_vbl,d7
+	sub.l	r3d_tcur,d7
+	lsl.l	#8,d7
+	divu	r3d_period,d7
+	cmpi.w	#256,d7
+	bls.s	.f1
+	move.w	#256,d7
+.f1:
+	; camera = prev + (cur - prev) * f
+	lea	r3d_par+(Q3_CAMX*4),a2
+	moveq	#2-1,d6				; x, y (words at +2, +4 of the slots)
+	moveq	#2,d5
+.lx:	move.w	(a1,d5.w),d0
+	ext.l	d0
+	move.w	(a0,d5.w),d1
+	ext.l	d1
+	sub.l	d0,d1
+	muls	d7,d1
+	asr.l	#8,d1
+	add.l	d1,d0
+	move.l	d0,(a2)+
+	addq.w	#2,d5
+	dbf	d6,.lx
+	moveq	#8,d5				; cos, sin (+8, +10)
+	moveq	#2-1,d6
+.lc:	move.w	(a1,d5.w),d0
+	ext.l	d0
+	move.w	(a0,d5.w),d1
+	ext.l	d1
+	sub.l	d0,d1
+	muls	d7,d1
+	asr.l	#8,d1
+	add.l	d1,d0
+	move.l	d0,(a2)+
+	addq.w	#2,d5
+	dbf	d6,.lc
+	; angle (wrap at 512) for the sky
+	move.w	6(a1),d0
+	move.w	6(a0),d1
+	sub.w	d0,d1
+	lsl.w	#7,d1
+	asr.w	#7,d1				; -256..255
+	muls	d7,d1
+	asr.l	#8,d1
+	add.w	d1,d0
+	andi.l	#511,d0
+	lsl.l	#1,d0				; sky column (1024 per turn) at the left edge:
+	addi.l	#16,d0				; 2 * angle + 16, as the game's plane A scroll
+	andi.w	#SKY_W-1,d0
+	move.w	d0,r3d_skyxy
+	; sky row at the top of the view: original view top (40) + plane A vertical scroll, as on
+	; the Mega Drive (the map cuts the planet at the top of that window). At 0.8 row per view
+	; row the sky is a little higher above the horizon than there, but keeps its proportions.
+	move.w	vsram,d0
+	addi.w	#40,d0
+	andi.w	#SKY_H-1,d0
+	move.w	r3d_skyrows,d1			; its height: the rows where the background is sky, or
+	move.w	r3d_views,d2			; all with a wall with holes in one of the two views
+	sub.w	r3d_zview,d2
+	cmpi.w	#2,d2
+	bcc.s	.skh
+	move.w	#200,d1
+.skh:	lsl.w	#2,d1				; view rows -> panorama rows (0.8, rounded up)
+	addq.w	#4,d1
+	ext.l	d1
+	divu	#5,d1
+	lsl.w	#8,d1
+	or.w	d1,d0				; rows << 8 | first row
+	move.w	d0,r3d_skyxy+2
+	; face lists
+	lea	16(a0),a2
+	move.l	a2,r3d_par+(Q3_FACES*4)
+	moveq	#0,d0
+	move.w	(a0),d0
+	move.l	d0,r3d_par+(Q3_NF*4)
+	lea	16(a1),a2
+	move.l	a2,r3d_par+(Q3_FACES2*4)
+	moveq	#0,d0
+	cmpa.l	a0,a1
+	beq.s	.n2
+	move.w	(a1),d0
+.n2:	move.l	d0,r3d_par+(Q3_NF2*4)
+	; palettes and background: built again only if the game changed them
+	tst.b	r3d_palchg
+	bne.s	.pb
+	lea	A6B-$1DDA,a0
+	lea	r3d_bgkey,a1
+	moveq	#(80/4)-1,d1
+.bk:	cmpm.l	(a0)+,(a1)+
+	dbne	d1,.bk
+	beq.s	.pbok
+.pb:	bsr	r3d_palbg
+.pbok:
+	lea	r3d_par,a0
+	move.l	#TEX_BASE,Q3_TEX*4(a0)
+	move.l	#r3d_cols,Q3_COLS*4(a0)
+	; sprites of the current view, far to near (insertion sort into r3d_gspr)
+	move.w	r3d_cur,d0
+	mulu	#SLOT_SIZE,d0
+	lea	r3d_slots,a1
+	adda.l	d0,a1
+	moveq	#0,d2
+	move.w	12(a1),d2			; sprite count
+	move.l	d2,Q3_NSPR*4(a0)
+	lea	SLOT_SPRS(a1),a1
+	lea	r3d_gspr,a2
+	moveq	#0,d3				; sorted so far
+	bra.s	.snext
+.sins:	; insert the sprite at a1 (z = 8(a1)): shift the nearer ones (bigger z) up
+	move.w	d3,d4
+	lsl.w	#4,d4
+	lea	(a2,d4.w),a3			; end of the sorted part
+.sh:	cmpa.l	a2,a3
+	beq.s	.put
+	move.w	8-16(a3),d5
+	cmp.w	8(a1),d5
+	ble.s	.put				; that one is farther: stop
+	move.l	-16(a3),(a3)
+	move.l	-12(a3),4(a3)
+	move.l	-8(a3),8(a3)
+	move.l	-4(a3),12(a3)
+	lea	-16(a3),a3
+	bra.s	.sh
+.put:	move.l	(a1)+,(a3)+
+	move.l	(a1)+,(a3)+
+	move.l	(a1)+,(a3)+
+	move.l	(a1)+,(a3)+
+	addq.w	#1,d3
+.snext:	cmp.w	d2,d3
+	bcs.s	.sins
+	bsr	r3d_post
+.done:	movem.l	(a7)+,d0-d7/a0-a3
+	rts
+
+; Palette line 0 -> 16 colours + 16 shaded colours, and the background: the original 80-row column
+; pattern (-$1DDA) -> runs of rows (gpu3d.s Q_BG). Into the set the last frame sent does not use
+; (the GPU reads them when it starts a frame, and only one frame can be waiting). Colours: RGB16
+; twice, 0 = transparent (black is 1). Uses d0-d7/a0-a3.
+r3d_palbg:
+	clr.w	r3d_skyrows
+	lea	r3d_pbs,a1
+	eori.w	#1,r3d_pb
+	beq.s	.p0
+	lea	R3D_PB(a1),a1
+.p0:	movea.l	r3d_par+(Q3_PAL*4),a0		; (the set used so far)
+	move.l	a1,r3d_par+(Q3_PAL*4)
+	lea	128(a1),a3
+	move.l	a3,r3d_par+(Q3_BG*4)
+	tst.b	r3d_palchg
+	sf	r3d_palchg			; (flags kept)
+	bne.s	.newp
+	moveq	#32-1,d1			; the same colours
+.cpp:	move.l	(a0)+,(a1)+
+	dbf	d1,.cpp
+	lea	-128(a1),a2
+	bra.s	.bgr
+.newp:	lea	cram,a0
+	lea	md2rgb,a2
+	moveq	#16-1,d1
+.pal:	move.w	(a0)+,d0
+	bsr	md_rgb16
+	bsr	.twice
+	move.l	d0,(a1)
+	lsr.w	#1,d0
+	andi.w	#$7BDF,d0			; half brightness (R5 B5 G6)
+	bsr	.twice
+	move.l	d0,16*4(a1)
+	addq.l	#4,a1
+	dbf	d1,.pal
+	clr.l	(a1)				; index 0: transparent
+	lea	-16*4(a1),a2
+	clr.l	(a2)
+.bgr:	; Same scale as the columns (x 1.25 for a 2-pixel-wide original column): original row =
+	; (y - 50) * 0.8, so the 80 rows fill view rows 50-149 and the rows above / below repeat its
+	; first / last row
+	lea	A6B-$1DDA,a0
+	lea	r3d_bgkey,a1
+	moveq	#(80/4)-1,d1
+.key:	move.l	(a0)+,(a1)+
+	dbf	d1,.key
+	; (a source row fills one view row, two every fourth row, 50 more for the first and the last)
+	lea	r3d_bgkey,a0
+	moveq	#0,d1				; view row
+	moveq	#0,d3				; colour
+	moveq	#0,d5				; source row, its byte (d3 = the colour of byte 0)
+	moveq	#0,d6				; rows and colour of the run
+	moveq	#0,d7
+	moveq	#0,d4				; byte d3 was made from
+.bg:	move.b	(a0)+,d0
+	cmp.b	d4,d0
+	bne.s	.conv
+.col:	moveq	#1,d2				; view rows
+	move.w	d5,d0
+	beq.s	.edge
+	cmpi.w	#79,d0
+	beq.s	.edge
+	andi.w	#3,d0
+	bne.s	.n
+.two:	moveq	#2,d2
+.n:	add.w	d2,d1
+	tst.l	d3
+	bne.s	.nsky
+	move.w	d1,r3d_skyrows			; the last row of sky so far
+.nsky:	cmp.l	d7,d3
+	bne.s	.new
+	add.w	d2,d6
+	cmpi.w	#100,d6				; (the blitter's pixel count: 16 bits)
+	ble.s	.next
+	sub.w	d2,d6
+.new:	tst.w	d6
+	beq.s	.first
+	move.l	d7,(a3)+
+	move.l	d6,(a3)+
+.first:	move.l	d3,d7
+	move.w	d2,d6
+.next:	addq.w	#1,d5
+	cmpi.w	#80,d5
+	blt.s	.bg
+	move.l	d7,(a3)+
+	move.l	d6,(a3)+
+	clr.l	(a3)+				; end
+	clr.l	(a3)
+	rts
+.edge:	moveq	#52,d2				; first row: 50 + 2, last one: 50 + 1
+	tst.w	d5
+	beq.s	.n
+	moveq	#51,d2
+	bra.s	.n
+.conv:	move.b	d0,d4				; the two pixels of an original column (left: high
+	move.w	d4,-(a7)			; nibble): the Mega Drive dithers its gradients with
+	andi.w	#$F0,d0				; them (23 / 32 on alternate rows), blended here
+	lsr.w	#2,d0
+	andi.w	#15,d4
+	lsl.w	#2,d4
+	move.l	(a2,d0.w),d3			; (left pixel 0: transparent, the sky)
+	tst.w	d0
+	beq.s	.st
+	tst.w	d4
+	beq.s	.st				; right pixel 0 (sky): the left colour alone
+	cmp.w	d0,d4
+	beq.s	.st
+	move.l	(a2,d4.w),d0
+	lsr.w	#1,d3
+	lsr.w	#1,d0
+	andi.w	#$7BDF,d3			; half of each (R5 B5 G6)
+	andi.w	#$7BDF,d0
+	add.w	d3,d0
+	bsr	.twice
+	move.l	d0,d3
+.st:	move.w	(a7)+,d4
+	bra	.col
+.twice:	tst.w	d0				; d0.w (0 -> 1) in both halves
+	bne.s	.nz
+	moveq	#1,d0
+.nz:	move.w	d0,d2
+	swap	d0
+	move.w	d2,d0
+	rts
+R3D_PB		equ	128+(8*202)		; palettes, runs (200 at most) and their end
+
+;---------------------------------------------------------------------------- frame posting
+; Scratch set built by r3d_kick: r3d_par (parameter block), r3d_gspr. The GPU reads some of it while it draws, and two frames can be in flight
+; (the one drawn, the one queued): r3d_post copies the set into the block the frame in flight does
+; not use (they alternate) and sends that one.
+R3D_BLKSPR	equ	128			; block: par (32 longs), sprites (R3D_MAXS x 16 bytes)
+R3D_BLK		equ	R3D_BLKSPR+(16*R3D_MAXS)
+
+; r3d_now = 1: GPU idle, start the frame; 0: queue it (G_QARG). Its frame buffer: not shown and,
+; when queued, not the one being drawn. Saves everything.
+r3d_post:
+	movem.l	d0-d2/a0-a2,-(a7)
+	lea	r3d_fbs,a0
+	moveq	#3-1,d1
+.fbl:	move.l	(a0)+,d0
+	cmp.l	fb_shown,d0
+	beq.s	.fbn
+	tst.w	r3d_now
+	bne.s	.fbok
+	cmp.l	fb_drawing,d0
+	bne.s	.fbok
+.fbn:	dbf	d1,.fbl				; (never falls through: 3 buffers, 2 excluded at most)
+.fbok:	move.l	d0,r3d_par+(Q3_FB*4)
+	suba.l	#r3d_fbs+4,a0
+	lea	r3d_fbsky,a1			; the sky that goes with this frame (r3d_sky_op)
+	move.l	r3d_skyxy,(a1,a0.l)
+	; the block not used by the frame in flight
+	move.w	r3d_blk,d1
+	eori.w	#1,d1
+	move.w	d1,r3d_blk
+	mulu	#R3D_BLK,d1
+	lea	r3d_blocks,a1
+	adda.l	d1,a1
+	lea	r3d_par,a0			; par
+	movea.l	a1,a2
+	moveq	#(R3D_BLKSPR/4)-1,d1
+.cp:	move.l	(a0)+,(a2)+
+	dbf	d1,.cp
+	lea	r3d_gspr,a0			; sprites
+	move.l	Q3_NSPR*4(a1),d1
+	lsl.w	#2,d1				; longs
+	bra.s	.cpe
+.cpp:	move.l	(a0)+,(a2)+
+.cpe:	dbf	d1,.cpp
+	lea	R3D_BLKSPR(a1),a0		; the block's own sprites
+	move.l	a0,Q3_SPR*4(a1)
+	move.l	a1,r3d_lastblk
+	tst.w	r3d_now
+	beq.s	.queue
+	move.l	d0,fb_drawing			; start now
+	move.w	r3d_cur,r3d_gu0			; view slots it reads
+	move.w	r3d_prev,r3d_gu1
+	move.l	a1,G_ARG
+	moveq	#3,d1
+	move.l	d1,G_CMD
+	bra.s	.sent
+.queue:	move.l	d0,fb_queued			; the GPU starts it after the current one
+	move.w	r3d_cur,r3d_gq0
+	move.w	r3d_prev,r3d_gq1
+	move.w	#1,r3d_qd
+	move.l	a1,G_QARG
+.sent:	move.w	#1,gpu_mode
+	move.w	#1,gpu_busy
+	movem.l	(a7)+,d0-d2/a0-a2
+	rts
+
+	.long
+r3d_fbs:	dc.l	FB3D_0,FB3D_1,FB3D_2
+
+; VBlank, 3D program loaded (frame_start): a frame now if the GPU is idle (first one the GPU
+; missed, if any), else queued if none is
+r3d_frame3d:
+	move.l	G_CMD,d0
+	bne.s	.busy
+	tst.w	r3d_qd
+	beq.s	.now
+	move.l	G_QARG,d1			; queued too late (the GPU had checked): start it now
+	moveq	#0,d0
+	move.l	d0,G_QARG
+	move.l	d1,G_ARG
+	clr.w	r3d_qd
+	move.l	fb_queued,fb_drawing
+	move.w	r3d_gq0,r3d_gu0
+	move.w	r3d_gq1,r3d_gu1
+	move.w	#-1,r3d_gq0
+	move.w	#-1,r3d_gq1
+	moveq	#3,d0
+	move.l	d0,G_CMD
+	move.w	#1,gpu_busy
+	rts
+.now:	move.w	#1,r3d_now
+	bra	r3d_kick
+.busy:	tst.w	r3d_qd
+	bne.s	.ret
+	clr.w	r3d_now
+	bra	r3d_kick
+.ret:	rts
+
+; VBlank, leaving 3D mode with the GPU busy: no new frame; a queued frame the GPU missed is dropped
+r3d_drain:
+	move.l	G_CMD,d0
+	bne.s	.ret
+	tst.w	r3d_qd
+	beq.s	.ret
+	moveq	#0,d0
+	move.l	d0,G_QARG
+	clr.w	r3d_qd
+	move.w	#-1,r3d_gq0
+	move.w	#-1,r3d_gq1
+	clr.w	gpu_busy
+.ret:	rts
+
+; d0.w = MD colour (0000 BBB0 GGG0 RRR0) -> d0.l = RGB16. Uses d2-d3, a2 = md2rgb.
+md_rgb16:
+	move.w	d0,d2
+	lsr.w	#1,d2
+	andi.w	#7,d2
+	move.w	d0,d3
+	lsr.w	#2,d3
+	andi.w	#$38,d3
+	or.w	d3,d2
+	move.w	d0,d3
+	lsr.w	#3,d3
+	andi.w	#$1C0,d3
+	or.w	d3,d2
+	add.w	d2,d2
+	moveq	#0,d0
+	move.w	(a2,d2.w),d0
+	rts
+
+;---------------------------------------------------------------------------- sky
+; The original sky (docking bay: stars, planet) is a 128 x 16 cell panorama (name table words,
+; rows of $100 bytes, pointer -$58E2) that the game streams into plane A as the view turns, with
+; hscroll = (-2 * angle & $3FF) + 16: its 1024 pixels make one turn. Rebuilt here from that map
+; and the tiles in VRAM: 4 bits per pixel (index in line r3d_skyline), SKY_BPR bytes per row: the
+; 1024 columns and the first 272 again (a view starting near the end reads on without wrapping).
+; Rows from SKY_H - 1 on: index 0, the backdrop colour (the Mega Drive's 80-row window never
+; reaches them). Once per level (r3d_end asks), one cell column at a time (sky_col) in the free
+; time of r3d_pace, starting with the columns in front of the player.
+
+; start a rebuild
+sky_start:
+	movem.l	d0-d1/a1,-(a7)
+	clr.w	r3d_skycnt
+	move.l	A6B-$58E2,d0
+	move.l	d0,r3d_skymap
+	bne.s	.map
+	bsr	sky_clear			; no sky map: the backdrop colour
+	bra.s	.done
+.map:	bsr	md_to_jag
+	move.l	a1,r3d_skysrc
+	move.w	#-1,r3d_skyline
+	move.w	A6B-$71FC,d0			; angle: 2 * angle + 16 = panorama column at the left edge
+	add.w	d0,d0
+	addi.w	#16,d0
+	lsr.w	#3,d0
+	andi.w	#(SKY_W/8)-1,d0
+	move.w	d0,r3d_skycx
+	move.w	#SKY_W/8,r3d_skycnt
+.done:	movem.l	(a7)+,d0-d1/a1
+	rts
+
+SKY_DUP		equ	SKY_W/2			; where a row's first columns are repeated
+; build cell column r3d_skycx. Saves everything.
+sky_col:
+	movem.l	d0-d7/a0-a3,-(a7)
+	moveq	#0,d7
+	move.w	r3d_skycx,d7			; cell column
+	movea.l	r3d_skysrc,a0			; map
+	adda.w	d7,a0
+	adda.w	d7,a0
+	lea	SKY_BASE,a3
+	move.w	d7,d0
+	lsl.w	#2,d0
+	adda.w	d0,a3				; destination
+	move.l	#$0F0F0F0F,d3
+	moveq	#(SKY_H/8)-1,d6			; cell rows
+.cy:	move.w	(a0),d5				; cell (hflip bit 11, vflip bit 12, line bits 13-14)
+	lea	$100(a0),a0
+	move.w	d5,d0
+	andi.l	#$7FF,d0
+	beq.s	.ln
+	tst.w	r3d_skyline			; palette line: the first cell with a tile
+	bpl.s	.ln
+	move.w	d5,d1
+	rol.w	#3,d1
+	andi.w	#3,d1
+	move.w	d1,r3d_skyline
+.ln:	lsl.l	#5,d0
+	lea	VRAM,a2
+	adda.l	d0,a2				; tile
+	moveq	#0,d2
+	btst	#12,d5
+	beq.s	.nv
+	lea	28(a2),a2			; from its last row up
+	moveq	#-8,d2
+.nv:	moveq	#8-1,d4
+.ty:	move.l	(a2)+,d1			; 8 pixels, high nibble first (left)
+	adda.w	d2,a2
+	btst	#11,d5
+	beq.s	.nf
+	ror.w	#8,d1				; flipped: the 8 nibbles the other way round
+	swap	d1
+	ror.w	#8,d1
+	move.l	d1,d0
+	lsr.l	#4,d0
+	and.l	d3,d0
+	and.l	d3,d1
+	lsl.l	#4,d1
+	or.l	d0,d1
+.nf:	move.l	d1,(a3)
+	cmpi.w	#(SKY_BPR/4)-(SKY_W/8),d7
+	bcc.s	.once
+	move.l	d1,SKY_DUP(a3)
+.once:	lea	SKY_BPR(a3),a3
+	dbf	d4,.ty
+	dbf	d6,.cy
+	clr.l	-SKY_BPR(a3)			; last row: the backdrop
+	cmpi.w	#(SKY_BPR/4)-(SKY_W/8),d7
+	bcc.s	.end
+	clr.l	SKY_DUP-SKY_BPR(a3)
+.end:
+	addq.w	#1,d7
+	andi.w	#(SKY_W/8)-1,d7
+	move.w	d7,r3d_skycx
+	subq.w	#1,r3d_skycnt
+	bne.s	.done
+	tst.w	r3d_skyline			; finished
+	bpl.s	.done
+	clr.w	r3d_skyline
+.done:	movem.l	(a7)+,d0-d7/a0-a3
+	rts
+
+; sky := index 0 (the backdrop colour). Uses d0-d1, a0.
+sky_clear:
+	lea	SKY_BASE,a0
+	move.w	#(SKY_BPR*SKY_ROWS/16)-1,d1
+	moveq	#0,d0
+.cl:	move.l	d0,(a0)+
+	move.l	d0,(a0)+
+	move.l	d0,(a0)+
+	move.l	d0,(a0)+
+	dbf	d1,.cl
+	clr.w	r3d_skyline
+	rts
+
+; 3D mode, object list to rebuild (main.s op_refresh): the sky of the frame shown, then two black
+; strips over what it shows past the sides of the view. d2 = view XPOS, d3 = view YPOS. Written
+; into the copy (OP_SHAD). Returns d0 = first object (main.s op_first). Uses d0-d7/a0-a2.
+r3d_sky_op:
+	move.w	bg_next,CLUT+(255*2)		; the colour around the view
+	lea	OP_MSKR+OP_SHAD,a0
+	move.l	#OP_FRM,d1
+	move.w	#FB3D_W,d5
+	bsr	.strip
+	lea	OP_MSKL+OP_SHAD,a0
+	move.l	#OP_MSKR,d1
+	move.w	#-24,d5
+	bsr	.strip
+	; backdrop colour: index 0 of the sky's line (transparent on the Mega Drive)
+	moveq	#0,d0
+	move.b	vdp_regs+7,d0
+	andi.w	#63,d0
+	add.w	d0,d0
+	lea	cram,a2
+	move.w	(a2,d0.w),d0
+	move.l	d2,-(a7)
+	move.l	d3,-(a7)
+	lea	md2rgb,a2
+	bsr	md_rgb16			; (uses d2-d3)
+	move.l	(a7)+,d3
+	move.l	(a7)+,d2
+	move.w	r3d_skyline,d7
+	bpl.s	.ln
+	moveq	#0,d7				; (being built)
+.ln:	andi.l	#3,d7
+	move.w	d7,d1
+	lsl.w	#5,d1
+	lea	CLUT,a0
+	move.w	d0,(a0,d1.w)
+	moveq	#9,d1
+	lsl.l	d1,d7				; INDEX = line * 8 (phrase 1, bits 38-44)
+	lea	r3d_fbs,a0			; its position when the frame shown was drawn
+	lea	r3d_fbsky,a1
+	move.l	fb_shown,d0
+.f:	move.l	(a1)+,d1
+	cmp.l	(a0)+,d0
+	bne.s	.f				; (fb_shown is one of the three)
+	move.w	d1,d5				; row
+	andi.w	#$FF,d5
+	move.w	d1,d6
+	lsr.w	#8,d6				; rows
+	beq	.none
+	swap	d1				; column
+	move.w	d5,d0
+	mulu	#SKY_BPR,d0
+	addi.l	#SKY_BASE,d0
+	move.w	d1,d4
+	lsr.w	#4,d4				; phrase (16 pixels)
+	lsl.w	#3,d4
+	ext.l	d4
+	add.l	d4,d0
+	andi.w	#15,d1				; the rest: moved left, x 1.25
+	move.w	d1,d4
+	lsl.w	#2,d1
+	add.w	d4,d1
+	lsr.w	#2,d1
+	sub.w	d1,d2
+	ext.l	d2
+	moveq	#0,d4
+	move.w	d6,d4
+	sub.w	#SKY_ROWS,d5
+	neg.w	d5
+	cmp.w	d5,d4
+	ble.s	.h
+	move.w	d5,d4
+.h:	moveq	#17,d5				; 272 pixels
+	move.l	#O_DEPTH4,a2
+	moveq	#40,d6				; 1.25
+	move.l	#OP_MSKL,d1
+	lea	OP_SKY+OP_SHAD,a0
+	bsr	op_bmp
+	move.l	12(a0),d0			; DWIDTH: the panorama's rows
+	andi.l	#$F003FFFF,d0
+	ori.l	#(SKY_BPR/8)<<18,d0
+	move.l	d0,12(a0)
+	move.l	#OP_SKY,d0			; the first object
+	rts
+.none:	move.l	#OP_FRM,d0			; no sky to see: the frame alone
+	rts
+; a strip 24 pixels wide at view column d5, object a0 linked to d1: the same phrase everywhere
+.strip:	movem.l	d2-d3,-(a7)
+	add.w	d5,d2
+	ext.l	d2
+	move.l	#op_ones,d0
+	move.w	#FB3D_H,d4
+	moveq	#3,d5
+	moveq	#0,d6
+	moveq	#0,d7
+	move.l	#O_DEPTH8,a2
+	bsr	op_bmp
+	andi.l	#$F0007FFF,12(a0)		; DWIDTH = PITCH = 0
+	movem.l	(a7)+,d2-d3
+	rts
+
+;---------------------------------------------------------------------------- texture cache
+; The wall strips, smoothed x2 (64 x 64 texels, 4 KB), stay in the cartridge (CART_TEX); the faces
+; use at most a few dozen per level, loaded into TEX_NSLOT slots of DRAM (TEX_BASE) when a face
+; first needs them. Face records carry slot numbers for the GPU.
+tex_init:
+	lea	tex_owner,a0
+	moveq	#TEX_NSLOT-1,d0
+.o:	move.w	#-1,(a0)+
+	dbf	d0,.o
+	lea	tex_map,a0
+	moveq	#256/4-1,d0
+.m:	clr.l	(a0)+
+	dbf	d0,.m
+	lea	tex_zero,a0
+	moveq	#TEX_NSLOT/4-1,d0
+.z:	clr.l	(a0)+
+	dbf	d0,.z
+	clr.w	tex_nz
+	rts
+
+; d0.w = strip (low 8 bits) -> d0.w = its slot, loaded if needed: into a free slot, else the
+; one used longest ago (a view at least 8 views old is in no frame in flight: R3D_NSLOT views).
+; Saves everything else.
+tex_get:
+	movem.l	d1-d7/a0-a6,-(a7)
+	andi.w	#$FF,d0
+	lea	tex_map,a1
+	moveq	#0,d1
+	move.b	(a1,d0.w),d1
+	beq.s	.load
+	subq.w	#1,d1
+.use:	lea	tex_stamp,a2
+	add.w	d1,d1
+	move.w	r3d_views,(a2,d1.w)
+	lsr.w	#1,d1
+	move.w	d1,d0
+	movem.l	(a7)+,d1-d7/a0-a6
+	rts
+.load:	lea	tex_owner,a2
+	lea	tex_stamp,a3
+	moveq	#0,d1				; slot * 2
+	moveq	#0,d2				; oldest so far (slot 0 if all are used by this view)
+	moveq	#0,d3				; its age
+	move.w	r3d_views,d4
+.sl:	move.w	(a2,d1.w),d5
+	bmi.s	.got				; free
+	move.w	d4,d6
+	sub.w	(a3,d1.w),d6			; age (views, unsigned)
+	cmp.w	d3,d6
+	bls.s	.sn
+	move.w	d6,d3
+	move.w	d1,d2
+.sn:	addq.w	#2,d1
+	cmpi.w	#TEX_NSLOT*2,d1
+	blt.s	.sl
+	move.w	d2,d1				; the oldest one: forget its strip
+	move.w	(a2,d1.w),d5
+	clr.b	(a1,d5.w)
+.got:	move.w	d0,(a2,d1.w)			; owner
+	lsr.w	#1,d1				; slot number
+	move.b	d1,d5
+	addq.b	#1,d5
+	move.b	d5,(a1,d0.w)
+	addq.w	#1,tex_nload
+	moveq	#0,d5				; strip -> cartridge, slot -> DRAM
+	move.w	d0,d5
+	lsl.l	#3,d5
+	movea.l	d5,a0
+	adda.l	#CART_TEXF,a0
+	moveq	#0,d6
+	move.w	d1,d6
+	move.l	(a0)+,d7			; has it holes (texels 0)?
+	or.l	(a0)+,d7
+	sne	d7
+	lea	tex_zero,a4
+	move.b	(a4,d6.w),d0
+	ext.w	d0
+	add.w	d0,tex_nz			; (the strip that was there: -1 if it had)
+	move.b	d7,(a4,d6.w)
+	ext.w	d7
+	sub.w	d7,tex_nz
+	lsl.l	#3,d6
+	lsl.l	#3,d5
+	lsl.l	#6,d5				; strip * 4096
+	movea.l	d5,a0
+	adda.l	#CART_TEX,a0
+	lsl.l	#3,d6
+	lsl.l	#6,d6
+	movea.l	d6,a4
+	adda.l	#TEX_BASE,a4
+	move.w	#4096/32-1,d7
+.cp:	movem.l	(a0)+,d0/d2-d6/a5-a6		; 8 longs
+	movem.l	d0/d2-d6/a5-a6,(a4)
+	lea	32(a4),a4
+	dbf	d7,.cp
+	bra	.use
+
+;---------------------------------------------------------------------------- sprite cache
+; Object sprites (enemies, items: 32 x 32, 16 byte columns of 32 rows, two pixels per byte, in
+; the cartridge's MD ROM) are drawn from a copy smoothed x2 by Scale2x (32 byte columns of 64
+; rows, same format), made when a graphics address is first seen and kept in SPR_NSLOT slots of
+; 2 KB (SPR_CACHE; the one used longest ago is replaced).
+spr_init:
+	lea	spr_src,a0
+	moveq	#SPR_NSLOT-1,d0
+.c:	clr.l	(a0)+
+	dbf	d0,.c
+	rts
+
+; a1 = graphics -> a1 = its smoothed copy. Saves everything else.
+spr_get:
+	movem.l	d0-d7/a0/a2-a4,-(a7)
+	move.l	a1,d0
+	lea	spr_src,a0
+	moveq	#SPR_NSLOT-1,d1
+.f:	cmp.l	(a0)+,d0
+	dbeq	d1,.f
+	bne.s	.miss
+	moveq	#SPR_NSLOT-1,d2
+	sub.w	d1,d2				; slot
+	bra	.hit
+.miss:	lea	spr_src,a0			; a free slot, else the one used longest ago
+	lea	spr_stamp,a2
+	moveq	#0,d1				; slot
+	moveq	#0,d2				; oldest so far
+	moveq	#0,d3				; its age
+	move.w	r3d_views,d4
+.sl:	move.w	d1,d5
+	lsl.w	#2,d5
+	tst.l	(a0,d5.w)
+	beq.s	.free
+	lsr.w	#1,d5
+	move.w	d4,d6
+	sub.w	(a2,d5.w),d6			; age (views, unsigned)
+	cmp.w	d3,d6
+	bls.s	.sn
+	move.w	d6,d3
+	move.w	d1,d2
+.sn:	addq.w	#1,d1
+	cmpi.w	#SPR_NSLOT,d1
+	blt.s	.sl
+	bra.s	.cv
+.free:	move.w	d1,d2
+.cv:	move.w	d2,d5
+	lsl.w	#2,d5
+	move.l	d0,(a0,d5.w)			; owner
+	move.l	d2,-(a7)
+	moveq	#0,d5
+	move.w	d2,d5
+	moveq	#11,d6
+	lsl.l	d6,d5
+	movea.l	d5,a4
+	adda.l	#SPR_CACHE,a4			; destination
+	bsr	spr_s2x
+	addq.w	#1,spr_nconv
+	move.l	(a7)+,d2
+.hit:	lea	spr_stamp,a2
+	move.w	d2,d5
+	add.w	d5,d5
+	move.w	r3d_views,(a2,d5.w)
+	moveq	#0,d5
+	move.w	d2,d5
+	moveq	#11,d6
+	lsl.l	d6,d5
+	movea.l	d5,a1
+	adda.l	#SPR_CACHE,a1
+	movem.l	(a7)+,d0-d7/a0/a2-a4
+	rts
+
+; Scale2x of the sprite at a1 into a4. Pixel p, neighbours a (up), b (right), c (left), d (down):
+; if a = d or b = c the 4 pixels are p; else top-left = a if c = a, top-right = b if a = b,
+; bottom-left = c if d = c, bottom-right = d if b = d (p otherwise): the rule of Scale2x once
+; a <> d and b <> c are known. The sprite is unpacked first into spr_grid (34 x 34 bytes, its
+; border repeated). Output byte (column x, row 2y / 2y + 1) = the two pixels from source pixel
+; (x, y). Uses d0-d7, a1-a4.
+spr_s2x:
+	lea	spr_grid+35,a2			; (x + 1, y + 1)
+	moveq	#16-1,d7			; byte columns
+.uc:	moveq	#32-1,d6			; rows
+	movea.l	a2,a3
+.ur:	move.b	(a1)+,d0
+	move.b	d0,d1
+	lsr.b	#4,d0
+	andi.b	#15,d1
+	move.b	d0,(a3)
+	move.b	d1,1(a3)
+	lea	34(a3),a3
+	dbf	d6,.ur
+	addq.l	#2,a2
+	dbf	d7,.uc
+	lea	spr_grid,a2			; border: rows 0 and 33, then columns 0 and 33
+	moveq	#34-1,d7
+.br:	move.b	34(a2),(a2)
+	move.b	34*32(a2),34*33(a2)
+	addq.l	#1,a2
+	dbf	d7,.br
+	lea	spr_grid,a2
+	moveq	#34-1,d7
+.bc:	move.b	1(a2),(a2)
+	move.b	32(a2),33(a2)
+	lea	34(a2),a2
+	dbf	d7,.bc
+	lea	spr_grid+35,a2			; scale: output byte column x = source column x
+	moveq	#32-1,d7
+.xc:	movea.l	a2,a3
+	moveq	#32-1,d6
+.y:	move.b	(a3),d0				; p
+	move.b	-34(a3),d1			; a
+	move.b	34(a3),d4			; d
+	cmp.b	d1,d4
+	beq.s	.same
+	move.b	-1(a3),d3			; c
+	move.b	1(a3),d2			; b
+	cmp.b	d2,d3
+	beq.s	.same
+	move.b	d0,d5				; top: (c = a ? a : p) << 4 | (a = b ? b : p)
+	cmp.b	d1,d3
+	bne.s	.t0
+	move.b	d1,d5
+.t0:	lsl.b	#4,d5
+	cmp.b	d1,d2
+	beq.s	.t1
+	or.b	d0,d5
+	bra.s	.t2
+.t1:	or.b	d2,d5
+.t2:	move.b	d5,(a4)+
+	move.b	d0,d5				; bottom: (d = c ? c : p) << 4 | (b = d ? d : p)
+	cmp.b	d4,d3
+	bne.s	.t3
+	move.b	d3,d5
+.t3:	lsl.b	#4,d5
+	cmp.b	d2,d4
+	beq.s	.t4
+	or.b	d0,d5
+	bra.s	.t5
+.t4:	or.b	d4,d5
+.t5:	move.b	d5,(a4)+
+	lea	34(a3),a3
+	dbf	d6,.y
+	bra.s	.nx
+.same:	move.b	d0,d5				; the 4 pixels: p
+	lsl.b	#4,d5
+	or.b	d0,d5
+	move.b	d5,(a4)+
+	move.b	d5,(a4)+
+	lea	34(a3),a3
+	dbf	d6,.y
+.nx:	addq.l	#1,a2
+	dbf	d7,.xc
+	rts
+
+r3d_init:
+	bsr	spr_init
+	bsr	tex_init
+	bsr	sky_clear
+	move.w	#-1,r3d_cur
+	move.w	#-1,r3d_prev
+	move.w	#-1,r3d_gu0
+	move.w	#-1,r3d_gu1
+	move.w	#-1,r3d_gq0
+	move.w	#-1,r3d_gq1
+	bra	hud_init
+
+; GPU parameter block (gpu3d.s Q_*)
+Q3_FB		equ	0
+Q3_FACES	equ	1
+Q3_NF		equ	2
+Q3_CAMX		equ	3
+Q3_CAMY		equ	4
+Q3_COS		equ	5
+Q3_SIN		equ	6
+Q3_TEX		equ	8
+Q3_COLS		equ	11
+Q3_PAL		equ	12
+Q3_FACES2	equ	13
+Q3_NF2		equ	14
+Q3_BG		equ	15
+Q3_SPR		equ	20
+Q3_NSPR		equ	21
