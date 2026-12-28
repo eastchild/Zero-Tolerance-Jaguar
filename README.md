@@ -1,5 +1,7 @@
 # Zero Tolerance pour Atari Jaguar
 
+**Français** | [English](README.en.md)
+
 Portage non officiel sur Atari Jaguar de *Zero Tolerance*, le FPS sorti sur Mega Drive en 1994.
 
 La logique du jeu d'origine est conservée : son code 68000 est traduit automatiquement pour la Jaguar.
