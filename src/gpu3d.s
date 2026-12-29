@@ -557,11 +557,10 @@ column:
 	movei	#SCR_W*2,r19
 
 ;---------------------------------------------------------------- pass 3: sprites
-; Sprite records (r3d.s, far to near): x, y, w, h (original 128 x 80 view), z (16384/depth),
+; Sprite records (r3d.s, far to near): x, y, w, h (pixels), z (16 * 16384/depth),
 ; flags (bit 0 mirrored, bit 1 shaded), graphics: the smoothed x2 copy (r3d.s spr_get), 32 byte
 ; columns x 64 rows, two pixels per byte: 64 x 64 pixels, 0 transparent.
-; The original view maps onto ours x 2.5 horizontally (its columns are 2 pixels wide), x 1.25
-; vertically (rows 0-79 -> 50-149); its depth units x 256 are our iz.
+; The original's depth units x 256 are our iz.
 ; Per sprite: r8 first source row (16.16), r10 first row in the frame, r11 rows, r12 / r17 source
 ; steps (rows, columns), r15 palette, r16 graphics, r18 source column in g3_buf, r23 z, r24 column
 ; entry, r25 source column (16.16), r26 columns left, r27 x, r31 flags; r20 = nexts
@@ -580,47 +579,25 @@ column:
 	moveta	r1,r1				; r1'
 	movei	#nexts,r20
 sprite:
-	loadw	(r22),r1			; x
-	shlq	#16,r1
-	sharq	#16,r1
-	move	r1,r27
-	shlq	#2,r27
-	add	r1,r27
-	sharq	#1,r27				; x0 = x * 2.5
+	loadw	(r22),r27			; x0
+	shlq	#16,r27
+	sharq	#16,r27
 	move	r22,r4
 	addqt	#2,r4
-	loadw	(r4),r3				; y
-	shlq	#16,r3
-	sharq	#16,r3
-	move	r3,r7
-	shlq	#2,r7
-	add	r3,r7
-	sharq	#2,r7
-	addq	#SCR_H/8,r7
-	addq	#SCR_H/8,r7			; y0 = 50 + y * 1.25
+	loadw	(r4),r7				; y0
+	shlq	#16,r7
+	sharq	#16,r7
 	addqt	#2,r4
-	loadw	(r4),r5				; w (orig columns)
+	loadw	(r4),r26			; wp (never 0)
 	addqt	#2,r4
-	loadw	(r4),r6				; h (orig rows)
+	loadw	(r4),r11			; hp
 	addqt	#2,r4
 	loadw	(r4),r23			; z
 	addqt	#2,r4
 	loadw	(r4),r31			; flags
 	addqt	#2,r4
 	load	(r4),r16			; graphics
-	move	r5,r26
-	shlq	#2,r26
-	add	r5,r26
-	shrq	#1,r26				; wp = w * 2.5 (pixels)
-	jump	eq,(r20)
-	nop
-	move	r6,r11
-	shlq	#2,r11
-	add	r6,r11
-	shrq	#2,r11				; hp = h * 1.25
-	jump	eq,(r20)
-	nop
-	shlq	#8,r23				; z -> our iz units
+	shlq	#4,r23				; z -> our iz units
 	; source steps (16.16): column = 64 / wp, row = 64 / hp
 	moveq	#1,r17
 	shlq	#22,r17				; 64 << 16

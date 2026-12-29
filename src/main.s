@@ -77,9 +77,9 @@ boot:
 	bsr	gpu_set_olp
 	move.w	#$6C7,VMODE			; RGB16, CSYNC, BGEN, pixel width 4, video on
 	.if	ZT_DIAG
-	bsr	diag_init
+	jsr	diag_init
 	moveq	#1,d0				; stage 1 (red): video on
-	bsr	diag_stage
+	jsr	diag_stage
 	.endif
 	.if	ZT_TEST				; test build: 2D line comparison counters (gpu.s)
 	moveq	#0,d0
@@ -465,7 +465,9 @@ vbl_body:
 	bne.s	.nsk
 	move.l	jag_pad,d0
 	bsr	save_clrkeys
-.nsk:	bsr	frame_start
+	bra.s	.key
+.nsk:	bsr	hud_mapkey			; 3D: 1 shows the map
+.key:	bsr	frame_start
 	; until INT2 is written the GPU and the blitter stand still. 2D: at once (faster screens). 3D:
 	; after the sound driver, much slower with them on the bus (the game ran at half the speed).
 	; Always before a wait for the GPU: gpu_post (rule 11)
@@ -537,6 +539,7 @@ dsp_image:					; the sound synthesizer (dsp.s), loaded at $F1B000
 	.incbin	"../build/dsp.bin"
 	.phrase
 dsp_image_end:
+	.include "../build/gen/dsp_ext.s"	; its tables in main RAM
 op_ones:	dc.l	-1,-1			; r3d_sky_op: 8 pixels 255
 
 	.bss

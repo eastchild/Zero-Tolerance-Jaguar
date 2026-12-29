@@ -34,7 +34,7 @@ snd_boot:
 	lea	D_RAM+$60,a1			; dsp.s dsp_par
 	move.l	#snd_ring,(a1)+
 	move.l	#snd_wi,(a1)+
-	move.l	#0,(a1)+			; (unused)
+	move.l	#dsp_eg,(a1)+			; its tables in main RAM (tools/dsptab.py)
 	move.l	#snd_dac_go,(a1)+
 	move.l	#snd_dac_addr,(a1)+
 	move.l	#snd_dac_len,(a1)+

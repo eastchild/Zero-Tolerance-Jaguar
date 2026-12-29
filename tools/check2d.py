@@ -26,8 +26,19 @@ CASES = {"boot": (510, 19, 68, {}, 8), "title": (420, 45, 22, {}, 10),
          "start": (0, 20, 60, {i: "pause" for i in range(20, 60, 6)}, 8)}
 
 
+def mixed(t):
+    """tile t (8 x 8): the other colour where a checkerboard of two colours is mixed (gpu2dl6.s), else 0"""
+    c = np.zeros((10, 10), bool)                    # 2 x 2 blocks a b / b a, with a border
+    c[1:8, 1:8] = (t[:-1, :-1] == t[1:, 1:]) & (t[:-1, 1:] == t[1:, :-1]) & (t[:-1, :-1] != t[:-1, 1:])
+    s = c[1:9, 1:9] & (c[:8, 1:9] | c[2:, 1:9] | c[1:9, :8] | c[1:9, 2:])       # another one beside it
+    left = s | np.pad(s, ((1, 0), (0, 0)))[:8]
+    right = np.pad(left, ((0, 0), (1, 0)))[:, :8]
+    o = np.where(left, np.roll(t, -1, 1), np.where(right, np.roll(t, 1, 1), 0))
+    return np.where(t > 0, o, 0)
+
+
 def ref(vram, regs, vsram):
-    """-> colour numbers (0-63), h x w"""
+    """-> colour numbers (0-63), h x w; + 64 * the colour each is mixed with, in the planes"""
     v = np.frombuffer(vram, "u1").astype(int)
     word = lambda a: (v[a & 0xFFFF] << 8) | v[(a + 1) & 0xFFFF]
     w, h = 320 if regs[12] & 0x81 else 256, 224
@@ -45,7 +56,13 @@ def ref(vram, regs, vsram):
         fx, fy = np.where(e & 0x800, 7 - (px & 7), px & 7), np.where(e & 0x1000, 7 - (py & 7), py & 7)
         b = v[((e & 0x7FF) * 32 + fy * 4 + fx // 2) & 0xFFFF]
         n = np.where(fx & 1, b & 15, b >> 4)
-        layers.append((n, ((e >> 13) & 3) * 16 + n, e >> 15))
+        other = {k: mixed(np.stack((v[k * 32:k * 32 + 32] >> 4, v[k * 32:k * 32 + 32] & 15), 1).reshape(8, 8))
+                 for k in np.unique(e & 0x7FF)}
+        o = np.zeros((0x800, 8, 8), int)
+        for k, m in other.items():
+            o[k] = m
+        pal, o = ((e >> 13) & 3) * 16, o[e & 0x7FF, fy, fx]
+        layers.append((n, pal + n + np.where(o > 0, (pal + o) * 64, 0), e >> 15))
     spr = [np.zeros((h, w), int) for _ in range(3)]
     sat = (regs[5] & (0x7E if w == 320 else 0x7F)) << 9
     links, l = [], 0
@@ -106,7 +123,10 @@ def play(case, rom, mapfile, out):
     def shown(st):                                  # -> wrong pixels, picture shown, picture expected
         nonlocal at
         clut = np.frombuffer(st[3], ">u2").astype(int)
-        want = np.stack(((clut >> 11) * 255 // 31, (clut & 63) * 255 // 63, (clut >> 6 & 31) * 255 // 31), -1)[ref(*st[:3])]
+        want = ref(*st[:3])
+        a, b = clut[want & 63], clut[np.where(want > 63, want >> 6, want)]
+        mean = (a & b) + (((a ^ b) & 0xF7BE) >> 1)
+        want = np.stack(((mean >> 11) * 255 // 31, (mean & 63) * 255 // 63, (mean >> 6 & 31) * 255 // 31), -1)
         c("shot %s.png border" % case)
         with Image.open(os.path.join(out, case + ".png")) as im:
             im = np.asarray(im.convert("RGB")).astype(int)

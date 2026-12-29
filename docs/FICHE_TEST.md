@@ -26,15 +26,18 @@ The names stay the same from one version to the next: note the date you received
 | B | Fire |
 | A, C | The Mega Drive's A and C actions |
 | Pause or Option | Start (map, skip screens) |
+| 1 | Show or hide the small map during play |
 
 ## What we want to know
 
 1. **Does the game start?** Logos, title, introduction, commando selection, briefing.
 2. **The 3D view**: does it fill the screen? Do the walls show the "DOCKBRIDGE ROOM 2" textures and the
-   doors? Does the sky show the stars and the orange planet? The textures are smoothed (softened
+   doors? Do enemies appear from far enough away, without popping up suddenly? Does the sky show the
+   stars and the orange planet? The textures are smoothed (softened
    diagonals): do any walls have the wrong texture, especially when you arrive in a new level?
 3. **The weapon and the HUD**: the weapon at the bottom centre, the inventory at the top, the counters at
-   the bottom, the commando's portrait above the left counter.
+   the bottom, the commando's portrait above the left counter. Key **1**: does the small map appear on
+   the right, follow you, and disappear when you press again?
 4. **Speed** (DIAG ROM, see below): write down the measurement line:
    - on the **title screen** (the large scrolling "ZERO TOLERANCE", with the character);
    - in the game, while moving forward and while turning.
@@ -42,8 +45,8 @@ The names stay the same from one version to the next: note the date you received
    the options (Password), and a new game must start from that level. \* + # + Option on the title screen
    erases the save.
 6. **Sound**: the music of the introduction and the levels, the sound effects and the voices (samples).
-   The tone is simpler than on the Mega Drive on purpose (pure tones, no FM synthesis): what matters is
-   that the melody is correct and complete. Note any wrong or missing notes, crackling or dropouts, and
+   The instruments should sound like the Mega Drive's, slightly softer. Note any instrument that sounds
+   harsh or metallic, any wrong or missing notes, crackling or dropouts, and
    whether the music, the effects or the voices are too loud or too quiet compared with each other.
 7. **Any defect**: black screen, frozen picture, stripes, flicker, wrong colours, crash. Note when it
    happens, and say whether the console is PAL or NTSC.
@@ -136,16 +139,19 @@ Les noms ne changent pas d'une version à l'autre : notez la date à laquelle vo
 | B | Tirer |
 | A, C | Actions A et C de la Mega Drive |
 | Pause ou Option | Start (carte, passer les écrans) |
+| 1 | Afficher ou masquer la petite carte pendant le jeu |
 
 ### Ce que nous voulons savoir
 
 1. **Le jeu démarre-t-il ?** Logos, titre, introduction, choix du commando, briefing.
 2. **La vue 3D** : s'affiche-t-elle en plein écran ? Les murs portent-ils bien les textures
-   « DOCKBRIDGE ROOM 2 » et les portes ? Le ciel montre-t-il les étoiles et la planète orange ?
+   « DOCKBRIDGE ROOM 2 » et les portes ? Les ennemis se voient-ils d'assez loin, sans apparaître
+   d'un coup ? Le ciel montre-t-il les étoiles et la planète orange ?
    Les textures sont lissées (diagonales adoucies) : y a-t-il des murs aux mauvaises
    textures, surtout en arrivant dans un nouveau niveau ?
 3. **L'arme et le HUD** : l'arme au centre-bas, l'inventaire en haut, les compteurs en bas,
-   la photo du commando au-dessus du compteur de gauche.
+   la photo du commando au-dessus du compteur de gauche. Touche **1** : la petite carte
+   apparaît-elle à droite, vous suit-elle, et disparaît-elle au second appui ?
 4. **La fluidité** (ROM DIAG, voir ci-dessous) : relevez la ligne de mesure :
    - sur l'**écran titre** (le grand « ZERO TOLERANCE » qui défile, avec le personnage) ;
    - en jeu, en avançant et en tournant.
@@ -153,9 +159,8 @@ Les noms ne changent pas d'une version à l'autre : notez la date à laquelle vo
    mot de passe doit apparaître dans les options (Password) et une nouvelle partie doit repartir
    de ce niveau. * + # + Option sur le titre efface la sauvegarde.
 6. **Le son** : la musique de l'introduction et des niveaux, les bruitages et les voix
-   (échantillons). Le timbre est volontairement plus simple que sur Mega Drive (des sons purs,
-   pas la synthèse FM) : ce qui compte, c'est que la mélodie soit juste et complète. Notez les
-   notes fausses ou manquantes, les craquements, les coupures, et si la musique, les bruitages
+   (échantillons). Les instruments doivent ressembler à ceux de la Mega Drive, en un peu plus
+   doux. Notez les instruments agressifs ou métalliques, les notes fausses ou manquantes, les craquements, les coupures, et si la musique, les bruitages
    ou les voix sont trop forts ou trop faibles les uns par rapport aux autres.
 7. **Tout défaut** : écran noir, image figée, bandes, scintillement, couleurs fausses, plantage.
    Notez à quel moment il se produit. Indiquez si la console est PAL ou NTSC.

@@ -302,7 +302,7 @@ diag_op:
 	moveq	#64,d6				; x2
 	moveq	#0,d7
 	move.l	#O_DEPTH8,a2
-	bsr	op_bmp
+	jsr	op_bmp
 	bsr.s	diag_opc
 	move.l	#OP_PERF,d1
 	movem.l	(a7)+,d2-d3

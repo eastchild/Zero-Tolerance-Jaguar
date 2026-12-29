@@ -483,7 +483,7 @@ vrai chiffre.)
   le retour de trame), pointeurs de tables déjà relogés, déplacements auto-modifiés
   (`SMC_DISP`), fausse relocation dans les données son (`SOUND_DATA` exclu).
 - **Synthétiseur DSP** (`src/dsp.s`, tables `tools/dsptab.py`) : la mélodie, pas le timbre
-  YM2612 (choix validé). Interruption I2S à 21,9 kHz (banque 0) : 6 sinus FM, 3 carrés PSG, le
+  YM2612 (choix validé ; FM complète depuis le 2026-12-29, voir plus bas). Interruption I2S à 21,9 kHz (banque 0) : 6 sinus FM, 3 carrés PSG, le
   bruit, le DAC lu directement en cartouche. Boucle principale (banque 1) toutes les 64
   échantillons (~3 ms ; elle n'attend que sur la RAM locale, le bus reste libre) : écritures de
   l'anneau, enveloppes, nouvel échantillon DAC. Chaque voie FM suit sa porteuse la plus forte :
@@ -833,6 +833,31 @@ prolongé à la bonne hauteur, montant coupé effacé. Les 5 autres images de ce
 **Contrôle** : `tools/check2d.py` (nouveau) compare au pixel près les écrans fixes et le titre à un VDP Mega Drive en
 Python, sous jagrun. Vérifié : il signale l'ancien défaut quand on le remet.
 DIAG : sur le titre, la bordure garde la couleur du jeu (la couleur d'étape se verrait à travers les plans).
+
+## 2026-12-29 — ennemis au loin, petite carte, tramage, timbre FM
+
+**Ennemis visibles de plus loin** : le jeu arrêtait ses rayons à 5, 12 ou 16 cases selon l'obscurité du niveau ; c'est
+maintenant 12, 16 ou 24 (`r3d_begin` : `ray_far`, `spr_far`), et les ennemis se voient aussi loin que les murs. Leur
+position et leur taille sont calculées 16 fois plus finement (`spr_xz`), et la liste passe de 20 à 40 objets
+(`spr_items`). Les niveaux sombres sont donc plus lisibles que sur Mega Drive.
+
+**Petite carte** (touche 1) : le radar 80 × 80 du tableau de bord d'origine, repris des tuiles et des sprites du jeu,
+affiché à droite (`hud.s` `hud_map`, `hud_mapkey`). Aucun coût mesuré : 48 vues en 240 trames avec ou sans.
+
+**Tramage des images 2D** : un damier de deux couleurs devient leur moyenne, seulement s'il s'étend sur au moins deux
+blocs de 2 × 2 (`gpu2dl6.s`, overlay L6). L1 n'avait plus de place : il liste les cellules à dessiner, L6 les dessine. Les couleurs
+moyennes prennent les entrées 64 à 252 de la CLUT. Le portrait en jeu passe par `hud_mix`. Ne sont pas mélangés : les
+textures 3D, les cellules de priorité minoritaire (6 pixels de l'écran de fin de zone), les cellules retournées du portrait.
+
+**Musique moins métallique** : le DSP simplifiait la FM ; il calcule maintenant les 4 opérateurs, les 8 algorithmes, la
+réinjection et une enveloppe par opérateur (`dsp.s`, tables `dsptab.py`), puis un léger filtre passe-bas (environ 5 kHz).
+- **Défaut trouvé** : la première descente de l'enveloppe dépassait son palier, jusqu'à 39 dB trop bas.
+- **Écart avec la Mega Drive** (musique du titre, `wavcmp.py`) : 15,3 dB → 5,2 dB. Bandes à 3 dB près.
+- **Charge du DSP** : 46 % au titre, 59 % avec les 24 opérateurs. En jeu, au moins 63 échantillons d'avance ; aucun écrêtage.
+- L'interpolation du sinus a été essayée puis retirée : presque aucun gain, pour 17 points de charge en plus.
+
+**Contrôles** : `check2d.py` connaît le mélange des couleurs, `weapcheck.py` vérifie la carte et le portrait, `wavcmp.py`
+donne l'écart de timbre.
 
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.

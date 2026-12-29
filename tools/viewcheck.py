@@ -69,6 +69,7 @@ class Build:
         u.mem_write(0, self.ram)
         u.mem_write(0x1F0000, zram)
         u.mem_write(STOP, b"\x60\xfe")
+        u.mem_write(self.s["vbl_unmask"], b"\x4e\x75")                      # (its rte: not in unicorn, and no VBlank here)
         u.mem_write(SP, struct.pack(">I", STOP))
         cs = self.ram[0x8124 + ang * 4:0x8128 + ang * 4]
         for off, v in ((0x7214, struct.pack(">H", x)), (0x7212, struct.pack(">H", y)), (0x71FC, struct.pack(">H", ang)),
@@ -84,6 +85,7 @@ class Build:
             self.log.append(("ERROR %s at %06X" % (e, u.reg_read(UC_M68K_REG_PC)),))
         if u.reg_read(UC_M68K_REG_PC) != STOP or self.w(self.s["fatal_code"] + 2):
             self.log.append(("NOT FINISHED %06X" % u.reg_read(UC_M68K_REG_PC),))
+        u.mem_write(0x1F116A, bytes(4))                                     # (end of spr_items: an address of this build)
         return self.log, bytes(u.mem_read(0x1F0000, SP - 0x1F0000 - 0x100))  # (without the stack)
 
 

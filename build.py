@@ -195,7 +195,7 @@ def main():
             sys.exit("%s does not fit in the GPU local RAM" % name)
     # DSP program (the sound synthesizer), linked at $F1B000, included with .incbin
     subprocess.run([sys.executable, os.path.join(HERE, "tools", "dsptab.py"),
-                    os.path.join(BUILD, "gen", "dsp_tab.s")], check=True)
+                    os.path.join(BUILD, "gen", "dsp_tab.s"), os.path.join(BUILD, "gen", "dsp_ext.s")], check=True)
     assemble("dsp.s", os.path.join(BUILD, "dsp.o"))
     run([RLN, "-z", "-n", "-rq", "-a", "f1b000", "x", "x", "-o", os.path.join(BUILD, "dsp.bin"),
          os.path.join(BUILD, "dsp.o")])

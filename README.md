@@ -29,10 +29,12 @@ The whole game runs from the original Mega Drive ROM.
 - **HUD** (`src/hud.s`): the original dashboard is gone; the weapon, inventory, counters and portrait
   are shown over the view.
 - **2D screens** (`src/gpu.s`, `src/gpu2d*.s`): logos, title, menus and briefings are drawn by the GPU
-  and the blitter from the emulated video memory, identical to the original.
+  and the blitter from the emulated video memory. Checkerboards of two colours (dithering) are replaced by
+  the colour in between; everything else is identical to the original.
 - **Sound** (`src/snd.s`, `src/dsp.s`): the game's Z80 sound driver is translated to 68000 code
   (`tools/z80recomp.py`), and the DSP synthesizes the music and sound effects and plays the voices.
-  The melody is kept, with a simpler tone than the Mega Drive's sound chip.
+  The DSP models the sound chip's FM channels (4 operators, 8 algorithms, feedback, envelopes), with a
+  slightly softer output.
 - **Save** (`src/save.s`): the password of the last completed level is kept in the cartridge EEPROM.
 
 ### Status
@@ -50,7 +52,8 @@ played in BigPEmu. **The port has not been tried on a real console yet**: tests 
 ### Controls
 
 D-pad = move and turn, **B** = fire, **A** and **C** = the Mega Drive's A and C actions, **Pause** or
-**Option** = Start (map, skip screens). **\* + # + Option** on the title screen erases the save.
+**Option** = Start (map, skip screens), **1** = show or hide the small map during play.
+**\* + # + Option** on the title screen erases the save.
 
 ### Building
 
@@ -80,7 +83,7 @@ steps shown by the border colour, speed measurements, and an error code if the g
 - `tools/viewcheck.py`: the walls and objects found by `src/raywalk.s` compared with those of the
   original code, on random views of 16 levels (three minutes, then under one; needs `unicorn`).
 - `tools/weapcheck.py`: every weapon has its own picture and reaches the bottom of the view, also when
-  walking (about a minute).
+  walking; the small map (key 1) and the portrait are right (about a minute).
 - `tools/check2d.py`: the still screens and the scrolling title, pixel by pixel, against a Mega Drive VDP in
   Python, in jagrun.
 - `tools/fbcmp.py`: the 2D renderer compared with its reference, line by line, in MAME.
@@ -126,10 +129,12 @@ Le jeu complet tourne à partir de la ROM Mega Drive d'origine.
 - **HUD** (`src/hud.s`) : le tableau de bord d'origine disparaît ; l'arme, l'inventaire, les compteurs et
   le portrait sont affichés par-dessus la vue.
 - **Écrans 2D** (`src/gpu.s`, `src/gpu2d*.s`) : logos, titre, menus et briefings sont dessinés par le GPU et
-  le blitter à partir de la mémoire vidéo émulée, identiques à l'original.
+  le blitter à partir de la mémoire vidéo émulée. Les damiers de deux couleurs (tramage) sont remplacés par
+  la couleur intermédiaire ; le reste est identique à l'original.
 - **Son** (`src/snd.s`, `src/dsp.s`) : le pilote son Z80 du jeu est traduit en code 68000
-  (`tools/z80recomp.py`), et le DSP synthétise la musique et les bruitages et joue les voix. La mélodie est
-  conservée, avec un timbre plus simple que celui de la Mega Drive.
+  (`tools/z80recomp.py`), et le DSP synthétise la musique et les bruitages et joue les voix. Le DSP
+  reproduit les voix FM de la puce sonore (4 opérateurs, 8 algorithmes, réinjection, enveloppes), avec une
+  sortie un peu adoucie.
 - **Sauvegarde** (`src/save.s`) : le mot de passe du dernier niveau terminé est gardé dans l'EEPROM de la
   cartouche.
 
@@ -148,7 +153,8 @@ sont les bienvenus, voir la [fiche de test](docs/FICHE_TEST.md#français).
 ### Commandes
 
 Croix = avancer, reculer, tourner, **B** = tir, **A** et **C** = actions A et C de la Mega Drive, **Pause** ou
-**Option** = Start (carte, passer les écrans). **\* + # + Option** sur l'écran titre efface la sauvegarde.
+**Option** = Start (carte, passer les écrans), **1** = afficher ou masquer la petite carte en jeu.
+**\* + # + Option** sur l'écran titre efface la sauvegarde.
 
 ### Compilation
 
@@ -178,8 +184,8 @@ plante.
   (environ dix minutes).
 - `tools/viewcheck.py` : les murs et objets trouvés par `src/raywalk.s` comparés à ceux du code d'origine,
   sur des vues au hasard de 16 niveaux (trois minutes, puis moins d'une ; demande `unicorn`).
-- `tools/weapcheck.py` : chaque arme a sa propre image et touche le bas de la vue, aussi en marchant
-  (environ une minute).
+- `tools/weapcheck.py` : chaque arme a sa propre image et touche le bas de la vue, aussi en marchant ; la
+  petite carte (touche 1) et le portrait sont justes (environ une minute).
 - `tools/check2d.py` : les écrans fixes et le titre qui défile, pixel par pixel, comparés à un VDP Mega Drive
   écrit en Python, sous jagrun.
 - `tools/fbcmp.py` : le rendu 2D comparé à sa référence, ligne par ligne, dans MAME.

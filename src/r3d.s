@@ -44,6 +44,20 @@ r3d_begin:
 	move.w	A6B-$7200,r3d_camc
 	move.w	A6B-$71FE,r3d_cams
 	move.w	A6B-$71E6,r3d_camh
+	; how far the rays go (cells each way), by the light of the place: 12, 16, 24 for the game's 5, 12, 16.
+	; (It darkens the walls down to black at 5 cells; here they would pop up.) They also wake the
+	; enemies up. Objects show as far (1.5 times that for $D7C0's distance; the game: 12 cells)
+	move.w	A6B-$714C,d1
+	moveq	#12,d0
+	cmpi.w	#12,d1
+	bcs.s	.far
+	moveq	#16,d0
+	cmpi.w	#16,d1
+	bcs.s	.far
+	moveq	#24,d0
+.far:	move.w	d0,ray_far
+	mulu	#$180,d0
+	move.w	d0,spr_far
 	rts
 
 ; jump target replacing $CD06 (inside $CCB6, after clipping and the early exits)
@@ -74,16 +88,58 @@ r3d_face_see:
 r3d_skip:
 	rts
 
-; jump target replacing $EDA0 (object sprite). In the original 128 x 80 view: d1 = left column,
-; d2 = top row, d4 = width (columns), d0 = height (rows), a1 = graphics (16 columns of 32
-; bytes), -$6F6C = depth (wall height units: 16384/distance), -$6F78 = mirrored,
+; position and depth of an object (enemies: $132EE, items: $11386), 16 times finer than the game's: small
+; far away, it kept a few steps of size. d4 = distance ahead, d6 = to the right (world units << 8) ->
+; d5 = depth (wall height * 16), d6 = column * 16 (64 * 16: the middle), d4 = 0 (behind or too near) or 2.
+; The drawing routines are linear: their sizes and offsets are * 16 too (r3d_sprite).
+SPR_ZMAX	equ	600*16
+spr_xz:
+	asr.l	#7,d4				; (1 unit = 1/128 of a cell: 32 cells + a diagonal fit)
+	ble.s	.no
+	lsl.l	#3,d6
+	divs.w	d4,d6
+	bvs.s	.no				; far outside the screen
+	addi.w	#64*16,d6
+	bvs.s	.no
+	move.l	#$80000,d5
+	divu.w	d4,d5
+	bvs.s	.max
+	cmpi.w	#SPR_ZMAX,d5
+	bls.s	.ok
+.max:	move.w	#SPR_ZMAX,d5
+.ok:	moveq	#2,d4
+	rts
+.no:	moveq	#0,d4
+	rts
+
+; jump target replacing $EDA0 (object sprite). In the original 128 x 80 view, * 16 (spr_xz): d1 = left
+; column, d2 = top row (its $28, the middle, is not * 16), d4 = width (columns), d0 = height (rows);
+; a1 = graphics (16 columns of 32 bytes), -$6F6C = depth (* 16), -$6F78 = mirrored,
 ; -$6F6A = shade table ($ED50: none).
-; Record (16 bytes): x, y, w, h, z, flags (bit 0 mirrored, bit 1 shaded), graphics.
+; The original view maps onto ours x 2.5 horizontally (its columns are 2 pixels wide), x 1.25
+; vertically (rows 0-79 -> 50-149).
+; Record (16 bytes): x, y, w, h (pixels of our view), z (* 16), flags (bit 0 mirrored, bit 1 shaded),
+; graphics.
 r3d_sprite:
-	tst.w	d0
+	add.w	d1,d4				; right edge, bottom: the parts of an object join
+	muls	#5,d1
+	asr.l	#5,d1				; x0
+	muls	#5,d4
+	asr.l	#5,d4
+	ble.s	.ret				; off the screen
+	cmpi.w	#320,d1
+	bge.s	.ret
+	sub.w	d1,d4				; w
 	ble.s	.ret
-	tst.w	d4
+	addi.w	#(40*16)-$28,d2
+	add.w	d2,d0
+	muls	#5,d2
+	asr.l	#6,d2				; y0
+	muls	#5,d0
+	asr.l	#6,d0
+	sub.w	d2,d0				; h
 	ble.s	.ret
+	addi.w	#50,d2
 	movem.l	d5/a5,-(a7)
 	move.w	r3d_ns,d5
 	cmpi.w	#R3D_MAXS,d5
@@ -531,9 +587,11 @@ r3d_kick:
 	bra.s	.sh
 .put:	move.l	(a1)+,d4			; x, y
 	move.w	8-4(a1),d5
-	muls	d6,d5				; z * height / 64 rows
-	asr.l	#8,d5
-	asr.l	#2,d5
+	muls	d6,d5				; z * height / 64 rows, x 1.25 (both are * 16)
+	move.l	d5,d1
+	lsl.l	#2,d5
+	add.l	d1,d5
+	swap	d5
 	add.w	d5,d4
 	move.l	d4,(a3)+
 	move.l	(a1)+,(a3)+

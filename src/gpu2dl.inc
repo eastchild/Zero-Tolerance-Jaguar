@@ -34,5 +34,7 @@ LTMP	equ	$12B800			; test build ZT_NODCOMP: one line (320 bytes)
 SCACHE	equ	$12C000			; sprite cache: 80 slots of 32 x 32 pixels (pitch 32), the
 					; sprite at the same index of the list (L1 draws, L2 blits)
 
+CELL_LIST equ	$0FF800			; cells L1 gives L6 to draw: layer address, cache address
+CELL_MAX equ	240
 LAY_LIST equ	$12B000			; changed name table blocks of a plane (DRAM, 256 longs)
 

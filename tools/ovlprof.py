@@ -18,7 +18,7 @@ def main():
     m = re.search(r"^\s*\d+\s+=([0-9A-F]{8})\s+OVL_BASE\b", lst, re.M)
     base = int(m.group(1), 16)
     first = {}                                   # first instruction text -> overlay name
-    names = {"ovt:": "T", "ovl1:": "L1", "ovl2:": "L2", "ovl3:": "L3", "ovl4:": "L4", "ovl5:": "L5"}
+    names = {"ovt:": "T", "ovl1:": "L1", "ovl2:": "L2", "ovl3:": "L3", "ovl4:": "L4", "ovl5:": "L5", "ovl6:": "L6"}
     lines = lst.split("\n")
     for i, ln in enumerate(lines):
         for lab, nm in names.items():

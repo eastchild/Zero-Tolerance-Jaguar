@@ -96,6 +96,9 @@ r3d_skyline:	ds.w	1		; palette line of the sky panorama
 r3d_skyreq:	ds.w	1		; sky to rebuild (sky_build)
 r3d_nsky:	ds.w	1		; statistics: sky builds started
 r3d_camh:	ds.w	1		; height of the eye in the view being recorded
+ray_far:	ds.w	1		; length of the rays, cells (r3d_begin)
+spr_far:	ds.w	1		; objects farther than this are not shown
+spr_items:	ds.w	40*5		; items in view (the game's list, $10A2, longer)
 r3d_sdh:	ds.w	1		; r3d_kick: height of the frame - that of its sprites, * 16
 r3d_same:	ds.b	1		; r3d_kick: not 0: the previous view's faces can be used too
 		ds.b	1
@@ -193,6 +196,9 @@ hud_inval:	ds.b	1		; bit 0: every panel to rebuild (3D mode entered)
 op_inval:	ds.b	1		; 3D mode: the object list changes (else: copied, op_refresh)
 snd_ymreg:	ds.b	1		; YM2612 address latched, its part
 snd_ympart:	ds.b	1
+map_on:		ds.b	1		; the map is wanted (hud.s hud_mapkey)
+map_ok:		ds.b	1		; drawn since
+map_key:	ds.b	1		; key 1 held
 		.even
 save_buf:	ds.b	12		; save.s: the saved password (9 characters, 0, magic slot)
 save_done:	ds.b	1		; save.s: restored at power on already
@@ -212,6 +218,7 @@ hs2x_xe:	ds.w	1
 hs2x_y1:	ds.w	1
 hs2x_g0:	ds.w	1
 hud_lend:	ds.l	1		; end of hud_list
+hm_c:		ds.l	9		; hud_mix: blocks of a cell (the last two: 0)
 hud_list:	ds.l	80		; sprite attribute entries in link order
 hud_on:		ds.w	1		; panels built at least once
 hud_all:	ds.w	1		; hud_build: high byte not 0 = every panel to rebuild

@@ -11,7 +11,7 @@
 ; Overlays: the program is a resident part (this file up to g2_res_end: commands, frame setup,
 ; draw_tile, draw_sprites, all the data) and three blocks assembled at OVL_BASE, copied there from
 ; the program image in DRAM (P_GIMG) by ovl_run when needed: T the tile renderer (gpu2d_t.s), L1
-; the layers' update (gpu2dl1.s), L2 the composition (gpu2dl2.s). The 68000 loads only the
+; the layers' update (gpu2dl1.s, gpu2dl6.s), L2 the composition (gpu2dl2.s). The 68000 loads only the
 ; resident part (its size in longs at $F0300C).
 
 	.gpu
@@ -73,6 +73,7 @@ OV_L2	equ	2
 OV_L3	equ	3
 OV_L4	equ	4
 OV_L5	equ	5
+OV_L6	equ	6
 	.include "gpu2dl.inc"
 
 	.if	ZT_REFTILE|ZT_NOLAYERS		; tile renderer test: no layers (local RAM); or a
@@ -791,6 +792,7 @@ g2_ovt:		dc.l	OVT_OFF,(ovt_end-ovt)/4		; T: offset in the image, longs
 		dc.l	OVL3_OFF,(ovl3_end-ovl3)/4	; L3
 		dc.l	OVL4_OFF,(ovl4_end-ovl4)/4	; L4
 		dc.l	OVL5_OFF,(ovl5_end-ovl5)/4	; L5
+		dc.l	OVL6_OFF,(ovl6_end-ovl6)/4	; L6
 	.if	G2_LAYERS
 g2_chg:		ds.l	64			; blocks written since the last frame (g2_check)
 g2_excl:	ds.l	8			; name tables, hscroll, sprites: [start, end) x 4
@@ -865,6 +867,15 @@ ovl5_end:
 	.if	ovl5_end>G_HLV
 	.error	"overlay L5 too big"
 	.endif
+OVL6_OFF	equ	OVL5_OFF+(ovl5_end-ovl5)
+	.org	OVL_BASE
+ovl6:
+	.include "gpu2dl6.s"
+	.phrase
+ovl6_end:
+	.if	ovl6_end>G_HLV
+	.error	"overlay L6 too big"
+	.endif
 	.else
 ovl1:
 ovl1_end:
@@ -876,8 +887,11 @@ ovl4:
 ovl4_end:
 ovl5:
 ovl5_end:
+ovl6:
+ovl6_end:
 OVL2_OFF	equ	OVL1_OFF
 OVL3_OFF	equ	OVL1_OFF
 OVL4_OFF	equ	OVL1_OFF
 OVL5_OFF	equ	OVL1_OFF
+OVL6_OFF	equ	OVL1_OFF
 	.endif

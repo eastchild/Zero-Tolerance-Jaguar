@@ -109,9 +109,9 @@ def render(rd, tie=0):
     for i in range(q[21]):                                                  # sprites
         x, yy, w, h, z, fl = (int(v) for v in word(q[20] + 16 * i, 6))
         gfx = np.frombuffer(rd(int(long(q[20] + 16 * i + 12)[0]), 2048), "u1").reshape(32, 64)
-        x0, y0, wp, hp = x * 5 >> 1, H // 4 + (yy * 5 >> 2), w * 5 >> 1, h * 5 >> 2
+        x0, y0, wp, hp = x, yy, w, h
         for sx in range(max(0, x0), min(W, x0 + wp)):
-            if cols[0][sx][0] >= z << 8:
+            if cols[0][sx][0] >= z << 4:
                 continue
             c = (sx - x0) * 64 // wp
             c = 63 - c if fl & 1 else c

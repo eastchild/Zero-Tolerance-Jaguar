@@ -15,8 +15,10 @@ gpu_load:
 	clr.w	gpu_prog
 	clr.l	FB2D_0+8			; no tree of an object list there (gpu2dl5.s OPL_OK)
 	clr.l	FB2D_1+8
+	bsr.s	und_init			; (the layers are all drawn again)
 	bra.s	gpu_copy
 gpu_load3d:
+	bsr	und_init			; (the HUD's own: hud_mix)
 	lea	gpu3d_image,a0
 	move.l	#gpu3d_image_end-gpu3d_image+3,d0
 	move.w	#1,gpu_prog
@@ -30,6 +32,35 @@ gpu_copy:
 	move.l	d0,G_CMD
 	move.l	d0,G_DONE
 	move.l	d0,G_QARG
+	rts
+
+; no mixed colour yet (mem.inc UND_TAB). Uses a1.
+und_init:
+	move.l	d1,-(a7)
+	lea	UND_TAB,a1
+	move.w	#($400/4),d1			; (and the count of UND_LIST, after it)
+.cl:	clr.l	(a1)+
+	dbf	d1,.cl
+	move.l	(a7)+,d1
+	rts
+; the mixed colours of the CLUT from the 64 colours a0 (RGB16). Uses d0-d3, a1-a2.
+und_clut:
+	lea	CLUT+(64*2),a1
+	lea	UND_LIST,a2
+	move.l	(a2)+,d0
+	bra.s	.nx
+.lp:	move.w	(a2)+,d1
+	move.w	(a0,d1.w),d1
+	move.w	(a2)+,d2
+	move.w	(a0,d2.w),d2
+	move.w	d1,d3				; mean of each field: common bits + half of the others
+	and.w	d2,d3
+	eor.w	d1,d2
+	andi.w	#$F7BE,d2
+	lsr.w	#1,d2
+	add.w	d3,d2
+	move.w	d2,(a1)+
+.nx:	dbf	d0,.lp
 	rts
 
 gpu_start:
@@ -115,6 +146,8 @@ frame_flip:
 	moveq	#64/2-1,d0
 .cl:	move.l	(a0)+,(a1)+			; CLUT is 16-bit Tom space: longs are fine (two entries)
 	dbf	d0,.cl
+	lea	clut_next,a0
+	bsr	und_clut
 	move.w	bg_next,BG
 .done:	rts
 
