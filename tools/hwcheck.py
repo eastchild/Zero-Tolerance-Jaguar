@@ -273,7 +273,7 @@ def late_images(path):
         return [(name, data, 0xF03000, [0xF03000], False, 0xF03000 + len(data) - 5)]
     tab, out = offset("g2_ovt"), []
     res = struct.unpack_from(">I", data, 12)[0] * 4             # resident part (gpuctl.s gpu_load)
-    for i in range(5):
+    for i in range(6):
         off, n = struct.unpack_from(">II", data, tab + 8 * i)
         img = data[:res] + data[off:off + 4 * n]
         out.append(("%s overlay %d" % (name, i), img, 0xF03000, [0xF03000, 0xF03000 + res], False,

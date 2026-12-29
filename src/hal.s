@@ -49,6 +49,23 @@ hal_init:
 	addq.w	#1,d0
 	cmpi.w	#512,d0
 	bne.s	.c
+	lea	md2rgb,a0
+	lea	md2rgbw,a1
+	moveq	#0,d0				; the colour word (even)
+.cw:	moveq	#$0E,d1
+	and.w	d0,d1
+	move.w	d0,d2
+	lsr.w	#1,d2
+	andi.w	#$70,d2
+	or.w	d2,d1
+	move.w	d0,d2
+	lsr.w	#2,d2
+	andi.w	#$380,d2
+	or.w	d2,d1
+	move.w	(a0,d1.w),(a1)+
+	addq.w	#2,d0
+	cmpi.w	#4096,d0
+	bne.s	.cw
 	move.b	#$40,io_th1			; TH high
 	rts
 

@@ -74,6 +74,19 @@ ROM_PATCHES = [
     # "Licensed by Sega Enterprises, Ltd.": map rows 22-24 -> tile 0 (blank)
     (_COPYRIGHT + 8 + (22 * _CW * 2), bytes(3 * _CW * 2), "no Sega licence line on the Jaguar"),
 ]
+# Briefing picture (man in the monitor): the original's last 3 cell columns do not join the rest
+_BT, _BMAP = 0xCD47A, 0xD54BA   # tiles (32 bytes each), map (tile - 1, 40 x 28 cells)
+_bt = lambda t, row, px: (_BT + t * 32 + row * 4, bytes.fromhex(px), "briefing picture: joint on the right")
+_EDGE = "77777777" * 3 + "78787878" + "87878787" + "22222222" * 3     # the desk's edge (lines 168-175)
+_FRONT = "22222222" * 2 + "72727272" + "77777777" * 5                 # and below it (176-183)
+ROM_PATCHES += [_bt(t, 0, px) for t, px in ((0x31B, _EDGE), (0x31C, _EDGE), (0x338, _FRONT), (0x339, _FRONT))]
+ROM_PATCHES += [_bt(t, 0, "77777777" * 2) for t in (0x35F, 0x360, 0x361)]
+ROM_PATCHES += [_bt(t, 7, "22222222") for t in (0x2FB, 0x2FC)]        # same height on the left of the joint
+ROM_PATCHES += [(_BMAP + (y * 40 + x) * 2, (t - 1).to_bytes(2, "big"), "briefing picture: tiles shared with the left")
+                for y, x, t in ((21, 39, 0x31C), (22, 37, 0x338))]
+# half a post cut by the joint (cell column 37, rows 3-18, its 4 left pixels)
+ROM_PATCHES += [_bt(t, row, "2222") for t in (0x8D, 0xB4, 0xDB, 0x102, 0x128, 0x14E, 0x174, 0x19A, 0x1C1, 0x1E6, 0x20D,
+                                              0x234, 0x27D, 0x2A2, 0x2C5) for row in range(8)]
 
 
 def apply_patches(md):
@@ -201,7 +214,7 @@ def main():
     if not m or int(m.group(1), 16) > TEX_BASE:
         sys.exit("program + bss overlap the texture bank (mem.inc TEX_BASE)")
     print("program + bss end at $%s" % m.group(1)[2:])
-    if os.environ.get("ZT_SNDLOG") and int(m.group(1), 16) > 0x069000:
+    if os.environ.get("ZT_SNDLOG") and int(m.group(1), 16) > 0x070000:
         sys.exit("program + bss overlap the sound log (mem.inc SNDLOG)")
     # boot stub
     assemble("boot.s", os.path.join(BUILD, "boot.o"))

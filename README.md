@@ -81,6 +81,8 @@ steps shown by the border colour, speed measurements, and an error code if the g
   original code, on random views of 16 levels (three minutes, then under one; needs `unicorn`).
 - `tools/weapcheck.py`: every weapon has its own picture and reaches the bottom of the view, also when
   walking (about a minute).
+- `tools/check2d.py`: the still screens and the scrolling title, pixel by pixel, against a Mega Drive VDP in
+  Python, in jagrun.
 - `tools/fbcmp.py`: the 2D renderer compared with its reference, line by line, in MAME.
 - `tools/hwcheck.py`: rules the real console enforces but emulators do not.
 - `tools/sndeq.py`: two builds of the sound driver give the same writes to the sound chips.
@@ -178,6 +180,8 @@ plante.
   sur des vues au hasard de 16 niveaux (trois minutes, puis moins d'une ; demande `unicorn`).
 - `tools/weapcheck.py` : chaque arme a sa propre image et touche le bas de la vue, aussi en marchant
   (environ une minute).
+- `tools/check2d.py` : les écrans fixes et le titre qui défile, pixel par pixel, comparés à un VDP Mega Drive
+  écrit en Python, sous jagrun.
 - `tools/fbcmp.py` : le rendu 2D comparé à sa référence, ligne par ligne, dans MAME.
 - `tools/hwcheck.py` : les règles que la vraie console impose et que les émulateurs ignorent.
 - `tools/sndeq.py` : deux versions du pilote son donnent les mêmes écritures vers les puces sonores.

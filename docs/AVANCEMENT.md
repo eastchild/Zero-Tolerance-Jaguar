@@ -810,6 +810,30 @@ Vitesse (jagrun, durées de la console, images/s puis itérations/s) :
 
 Programme GPU : 3 832 octets, 3 912 en version diag (limite 4 064).
 
+## 2026-12-29 — écrans 2D : images coupées, titre fluide
+
+**Images coupées et remontées au mauvais endroit** (carte, briefing, carte d'identité, copyright) : ce n'était pas la
+résolution. Le blitter lit une phrase source de plus avec `SRCENX` ; il ne la faut que si la source commence plus loin
+dans sa phrase que la destination. Sinon la ligne arrive 8 pixels trop à gauche (console, BigPEmu, jagrun ; MAME ne le
+montre pas). Corrigé dans `gpu2dl2.s` (`lay_blit`). Pixels faux avant → après : briefing 59 % → 0, carte d'identité
+31 % → 0, carte 19,65 % → 0, copyright 6,8 % → 0.
+Briefing (homme dans le moniteur) : la cassure à x = 296 est dans l'image de la Mega Drive (les 3 dernières colonnes de
+tuiles ne se raccordent pas). Retouchée à la demande de l'utilisateur dans `build.py` (`ROM_PATCHES`) : rebord du pupitre
+prolongé à la bonne hauteur, montant coupé effacé. Les 5 autres images de ce type n'ont pas ce défaut.
+
+**Titre qui défile** : sur Mega Drive il avance de 2 pixels à chaque trame, le portage n'en tenait que 20 à 30 par seconde.
+- **Plus d'image recopiée** (`gpu2dl5.s`, overlay L5, `disp_mode` 3) : l'Object Processor lit les deux plans directement
+  dans leurs calques, un objet par ligne et par plan, trouvé par un arbre de branches sur VC ; puis les sprites, puis des
+  bandes qui cachent les bords. Utilisé quand le défilement est par ligne (`hsm` = 3, 320 colonnes, une seule priorité).
+- **68000 allégé** : adresse et code VDP d'un coup, DMA par longs, palette par table (`md2rgbw`), boucles du titre
+  réécrites (`title_flat`, `title_floor`), sprites reconvertis seulement s'ils changent, instruments FM (`zs_fmpatch`).
+- **Mesuré** (jagrun) : 180 trames affichées sur 180 ; 171 à 179 pas de jeu sur 180 en NTSC, 176 à 180 en PAL. Les pas
+  perdus tombent quand 2 ou 3 notes commencent ensemble (pilote son).
+
+**Contrôle** : `tools/check2d.py` (nouveau) compare au pixel près les écrans fixes et le titre à un VDP Mega Drive en
+Python, sous jagrun. Vérifié : il signale l'ancien défaut quand on le remet.
+DIAG : sur le titre, la bordure garde la couleur du jeu (la couleur d'étape se verrait à travers les plans).
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

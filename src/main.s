@@ -151,6 +151,8 @@ video_init:
 ;   +32 stop
 OBJ_BMP	equ	OP_LIST+16
 OBJ_STOP equ	OP_LIST+32
+OPL_SPR	equ	$1000			; list built by the GPU (gpu2dl5.s, same names)
+OPL_SHD	equ	$1800
 
 op_build:
 	lea	OP_LIST,a0
@@ -189,7 +191,8 @@ op_build:
 ; Rewrite the bitmap object (the OP modifies phrase 0 while displaying it), and in 3D mode the
 ; HUD objects after it (hud.s). Uses disp_mode: 0 = 2D (8 bpp, 320x224), 1 = 3D (16 bpp, 320x200),
 ; 2 = nothing (background colour) until the first 2D frame after the 3D: the frame shown last
-; is in the memory the 2D layers are drawn into (gpu2dl.s).
+; is in the memory the 2D layers are drawn into (gpu2dl.s), 3 = 2D, the object list at fb_shown
+; (gpu2dl5.s).
 op_refresh:
 	movem.l	d0-d7/a0-a2,-(a7)
 	cmpi.w	#1,disp_mode
@@ -201,9 +204,11 @@ op_refresh:
 	movem.l	(a7)+,d0-d7/a0-a2
 	rts
 .build:	tst.w	disp_mode
-	beq.s	.m2d
+	beq	.m2d
+	cmpi.w	#3,disp_mode
+	beq.s	.list
 	cmpi.w	#2,disp_mode
-	bne.s	.m3d
+	bne	.m3d
 	move.w	#FB2D_H,d4			; nothing shown: the object below the display (YPOS max)
 	moveq	#FB2D_W/8,d5
 	move.l	#O_DEPTH8,a2
@@ -217,6 +222,39 @@ op_refresh:
 	bsr	op_bmp
 	movem.l	(a7)+,d0-d7/a0-a2
 	rts
+.list:	movea.l	fb_shown,a0
+	moveq	#0,d0
+	cmpa.l	op_last,a0			; shown already: its strips and sprites, changed by the OP
+	bne.s	.l0
+	move.l	(a0),d0
+.l0:	move.l	a0,op_last
+	lea	OPL_SPR(a0),a1
+	lea	OPL_SHD(a0),a2
+	bra.s	.lc
+.l1:	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+.lc:	dbf	d0,.l1
+	.if	ZT_DIAG
+	bsr	op_xo
+	moveq	#0,d3
+	move.w	a_vdb,d3
+	move.l	#OBJ_STOP,d1
+	jsr	diag_op
+	.endif
+	move.l	fb_shown,d0			; branch, always taken, to the top of its tree
+	addi.l	#16,d0
+	lsr.l	#3,d0
+	move.l	d0,d1
+	lsr.l	#8,d1
+	ror.l	#8,d0
+	andi.l	#$FF000000,d0
+	ori.l	#($7FF<<3)|(1<<14)|BRANCHOBJ,d0
+	move.l	d1,OBJ_BMP
+	move.l	d0,OBJ_BMP+4
+	movem.l	(a7)+,d0-d7/a0-a2
+	rts
 .m2d:
 	move.w	#FB2D_H,d4
 	moveq	#FB2D_W/8,d5			; phrases per line (8 bpp)
@@ -225,13 +263,8 @@ op_refresh:
 .m3d:	move.w	#FB3D_H,d4
 	moveq	#FB3D_W/4,d5			; 16 bpp
 	move.l	#O_DEPTH16,a2
-.go:	move.w	scr_width,d2
-	lsr.w	#2,d2				; clocks / 4 (pixel width 4)
-	sub.w	#320,d2
-	asr.w	#1,d2				; centre
-	bpl.s	.xok
-	moveq	#0,d2
-.xok:	ext.l	d2
+.go:	bsr	op_xo
+	ext.l	d2
 	moveq	#0,d3				; centre vertically: (vdb+vde)/2 - height (half-lines)
 	move.w	a_vde,d3
 	add.w	a_vdb,d3
@@ -244,7 +277,7 @@ op_refresh:
 	movem.l	d2-d5/a2,-(a7)
 	bsr	hud_op				; -> d1 = first HUD object
 	.if	ZT_DIAG
-	bsr	diag_op				; the measurement line before it
+	jsr	diag_op				; the measurement line before it
 	.endif
 	movem.l	(a7)+,d2-d5/a2
 	move.l	fb_shown,d0
@@ -267,7 +300,7 @@ op_refresh:
 .d2d:
 	.if	ZT_DIAG
 	movem.l	d2-d5/a2,-(a7)
-	bsr	diag_op				; 2D too: F = 2D frames shown per second
+	jsr	diag_op				; 2D too: F = 2D frames shown per second
 	movem.l	(a7)+,d2-d5/a2
 	.endif
 .frame:	move.l	fb_shown,d0
@@ -277,6 +310,15 @@ op_refresh:
 	bsr	op_bmp
 	movem.l	(a7)+,d0-d7/a0-a2
 	rts
+
+; d2.w = XPOS of the picture's column 0 (320 pixels, centred)
+op_xo:	move.w	scr_width,d2
+	lsr.w	#2,d2				; clocks / 4 (pixel width 4)
+	sub.w	#320,d2
+	asr.w	#1,d2
+	bpl.s	.ok
+	moveq	#0,d2
+.ok:	rts
 
 ; 3D mode: the objects (sky, strips, frame, HUD) from their copy into the list; the 2D frame's place
 ; holds a branch to the first one (op_first). Uses d0-d7/a0-a2.
@@ -299,7 +341,7 @@ op_copy:
 	lea	32(a1),a1
 	dbf	d7,.cp
 	.if	ZT_DIAG
-	bra	diag_opc
+	jmp	diag_opc
 	.endif
 	rts
 

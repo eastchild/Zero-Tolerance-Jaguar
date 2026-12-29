@@ -13,6 +13,8 @@ gpu_load:
 	move.l	12(a0),d0			; its resident part (longs, gpu.s header): the overlays
 	lsl.l	#2,d0				; stay in DRAM, the GPU copies them when needed
 	clr.w	gpu_prog
+	clr.l	FB2D_0+8			; no tree of an object list there (gpu2dl5.s OPL_OK)
+	clr.l	FB2D_1+8
 	bra.s	gpu_copy
 gpu_load3d:
 	lea	gpu3d_image,a0
@@ -104,9 +106,10 @@ frame_flip:
 	bsr	diag_stage
 	.endif
 	move.l	fb_drawing,fb_shown
-	move.w	gpu_mode,disp_mode
-	tst.w	gpu_mode
-	bne.s	.done				; 3D frame: no CLUT
+	move.l	G_DONE,d0
+	beq.s	.fb
+	moveq	#3,d0				; an object list (gpu2dl5.s)
+.fb:	move.w	d0,disp_mode
 	lea	clut_next,a0
 	lea	CLUT,a1
 	moveq	#64/2-1,d0
@@ -176,7 +179,10 @@ frame_start:
 	clr.w	r3d_vblk			; the view area is blanked again by the next view
 	bsr	gpu_load
 	bra.s	.go
-.to3d:	bsr	gpu_load3d
+.to3d:	cmpi.w	#3,disp_mode			; the 3D frames overwrite the layers shown
+	bne.s	.lk
+	move.w	#2,disp_mode
+.lk:	bsr	gpu_load3d
 	st	cram_chg			; the CLUT and the HUD panels: 2D mode did not follow them
 	st	r3d_palchg
 	st	hud_inval
@@ -191,9 +197,10 @@ frame_start:
 	bsr	vdp_prepare			; parameter block + sprite list + palette snapshot
 	move.l	#vdp_par,d1
 	moveq	#2,d0
+	moveq	#0,d3
+	move.l	d3,G_DONE
 	move.l	d1,G_ARG
 	move.l	d0,G_CMD
-	clr.w	gpu_mode
 	move.w	#1,gpu_busy
 	.if	ZT_TEST
 	bsr	gpu_wait			; test build (fbcmp): the game waits, so the VRAM does

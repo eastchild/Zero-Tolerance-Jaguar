@@ -54,6 +54,10 @@ lay_plane:
 	move	r2,r9				; cache := 0
 	move	r0,r6
 	moveq	#0,r7
+	store	r7,(r14+L_ROWS)
+	store	r7,(r14+L_ROWS+1)
+	store	r7,(r14+L_ROWS+2)
+	store	r7,(r14+L_ROWS+3)
 .fz:	store	r7,(r9)
 	subq	#1,r6
 	jr	ne,.fz
@@ -329,7 +333,7 @@ lay_plane:
 .mk:	movei	#g2_lk,r1
 	load	(r1),r0
 	addqt	#32,r14				; next plane (L_SZ longs)
-	addqt	#16,r14
+	addqt	#32,r14
 	subq	#1,r0
 	store	r0,(r1)
 	movei	#lay_plane,r1
@@ -418,7 +422,23 @@ render_cell:
 	jr	eq,.in
 	nop
 	addq	#1,r11
-.in:	moveq	#0,r12				; minority: visible, not of the layer's priority
+.in:	cmpq	#0,r9				; its row is used (L_ROWS)
+	jr	eq,.rk
+	move	r3,r0
+	load	(r14+L_BASE),r13
+	sub	r13,r0
+	shrq	#11,r0
+	move	r0,r13
+	shrq	#5,r13
+	addq	#L_ROWS,r13
+	shlq	#2,r13
+	load	(r14+r13),r12
+	ror	r0,r12
+	neg	r0
+	bset	#0,r12
+	ror	r0,r12
+	store	r12,(r14+r13)
+.rk:	moveq	#0,r12				; minority: visible, not of the layer's priority
 	cmpq	#0,r9
 	jr	eq,.mi
 	nop

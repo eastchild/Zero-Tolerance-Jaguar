@@ -180,10 +180,12 @@ ZS_REGSZ	equ	7*2+4*2			; + the alternate set (zs_alt: AF', BC', DE', HL')
 ;---------------------------------------------------------------------------- Z80 machine
 ; d6.w = Z80 address -> d5.b. Saves everything else.
 zs_rd:
+	cmpi.w	#$2000,d6
+	bcs.s	.ram
 	cmpi.w	#$4000,d6
 	bcc.s	.io
 	andi.w	#$1FFF,d6			; 8 KB of RAM ($2000-$3FFF: mirror)
-	move.b	(a5,d6.w),d5
+.ram:	move.b	(a5,d6.w),d5
 	rts
 .io:	cmpi.w	#$8000,d6
 	bcc.s	.rom
@@ -207,7 +209,11 @@ zs_rd:
 
 ; d5.b -> Z80 address d6.w. Saves everything.
 zs_wr:
-	cmpi.w	#$4000,d6
+	cmpi.w	#$2000,d6
+	bcc.s	.up
+	move.b	d5,(a5,d6.w)
+	rts
+.up:	cmpi.w	#$4000,d6
 	bcc.s	.io
 	move.w	d6,-(a7)
 	andi.w	#$1FFF,d6
@@ -256,15 +262,63 @@ zs_wr:
 	move.l	(a7)+,d4
 .ign:	rts
 
+; $15D2 of the driver: the FM instrument IX (a3) to channel E of part D / 2, the list at BC (register,
+; offset in the instrument; 0: value 0; bit 7: total level, scaled by the volume ($1207) on the
+; operators set in $15D0). D, E and H are kept, the caller sets the rest.
+zs_fmpatch:
+	lea	(a5,d1.w),a0
+	lea	(a5,a3.w),a1
+	moveq	#0,d3
+	moveq	#0,d4
+	move.w	d2,d4
+	lsr.w	#8,d4
+	lsr.w	#1,d4
+	andi.w	#1,d4
+	move.b	d4,snd_ympart
+	swap	d4				; part << 16 | reg << 8 | value
+	move.b	$15D0(a5),d5
+.lp:	move.b	(a0)+,d0
+	beq.s	.end
+	add.b	d2,d0
+	move.b	d0,snd_ymreg
+	move.b	d0,d4
+	lsl.w	#8,d4				; (value 0)
+	moveq	#0,d6
+	move.b	(a0)+,d6
+	beq.s	.wr
+	bpl.s	.pl
+	andi.w	#$7F,d6
+	lsr.b	#1,d5
+	bcc.s	.pl
+	moveq	#$7F,d0				; x = 127 - level; 127 - (x - (volume * (2x & 255) >> 8))
+	sub.b	(a1,d6.w),d0
+	move.w	d0,d6
+	add.b	d6,d6
+	move.b	$1207(a5),d3
+	mulu	d3,d6
+	lsr.w	#8,d6
+	sub.b	d6,d0
+	moveq	#$7F,d6
+	sub.b	d0,d6
+	move.b	d6,d4
+	bra.s	.wr
+.pl:	move.b	(a1,d6.w),d4
+.wr:	bsr.s	snd_put
+	bra.s	.lp
+.end:	move.b	d5,$15D0(a5)
+	move.w	#$4000,d3
+	rts
+
 ; d4.l -> the ring (the DSP empties it every ~3 ms: it never fills). Saves everything.
 snd_put:
 	movem.l	d5/a0,-(a7)
 	move.w	snd_wi,d5
 	lea	snd_ring,a0
-	add.w	d5,d5
-	add.w	d5,d5
-	move.l	d4,(a0,d5.w)
-	move.w	snd_wi,d5
+	adda.w	d5,a0
+	adda.w	d5,a0
+	adda.w	d5,a0
+	adda.w	d5,a0
+	move.l	d4,(a0)
 	addq.w	#1,d5
 	andi.w	#SND_RING-1,d5
 	move.w	d5,snd_wi

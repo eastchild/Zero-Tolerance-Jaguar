@@ -65,6 +65,7 @@ The background colour, visible in the borders of the picture, shows the stage re
 
 - If the colour **blinks** (black for a moment every half second), the program is alive.
 - If it is **steady** (and not purple), the program is stuck.
+- On the **scrolling title** the border is black and does not blink: this is normal.
 - **If the screen is black**, note the colour and whether it blinks: that tells us where it stops.
 
 ### If the game crashes
@@ -177,6 +178,7 @@ La couleur du fond, visible dans les bordures de l'image, indique l'étape attei
 - Si la couleur **clignote** (noire un court instant toutes les demi-secondes), le programme est
   vivant.
 - Si elle est **fixe** (et pas violette), il est bloqué.
+- Sur le **titre qui défile**, la bordure est noire et ne clignote pas : c'est normal.
 - **En cas d'écran noir**, notez la couleur et si elle clignote : cela nous dit où il s'arrête.
 
 #### Si le jeu plante

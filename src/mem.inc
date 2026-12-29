@@ -28,6 +28,8 @@ OP_SKY		equ	$0F01A0		; 3D mode: sky (scaled, 32-byte aligned), black strips left
 OP_MSKL		equ	$0F01C0		; right of the view, frame; copied together (main.s op_copy)
 OP_MSKR		equ	$0F01D0
 OP_FRM		equ	$0F01E0
+G2_HSC		equ	$0F0C00		; 2D: hscroll table of the frame being drawn (896 bytes, vdp.s
+					; vdp_prepare)
 OP_PERF		equ	$0F0180		; diagnostic build: the measurement line (scaled bitmap)
 DIAG_BUF	equ	$0FC000		; diagnostic build: its pixels (8 bpp, DIAG_W x 8)
 
@@ -69,7 +71,7 @@ CART_TEXF	equ	$8FF800		; its zero flags (strip * 8): bit x & 31 of long x >> 5 =
 					; pixel column x of the strip has a texel 0
 ; object sprites smoothed x2 (r3d.s spr_get), slots of 2 KB: above the 2D layers (LAYER_B ends
 ; there), free in 3D mode (test builds put G2T_ZONE here: no sprites in them)
-SNDLOG		equ	$069000		; ZT_SNDLOG: YM / PSG writes (VBlank, write), 8 bytes each,
+SNDLOG		equ	$070000		; ZT_SNDLOG: YM / PSG writes (VBlank, write), 8 bytes each,
 SNDLOG_N	equ	7680		; below TEX_BASE (the program and its bss must end before)
 SPR_NSLOT	equ	64
 SPR_CACHE	equ	$1C0000		; to $1E0000

@@ -68,7 +68,9 @@ class Drv:
         n = struct.unpack(">I", self.mem(self.s["snd_logn"], 4))[0]
         log = self.mem(SNDLOG, 8 * n)
         w = [struct.unpack(">I", log[8 * i + 4:8 * i + 8])[0] for i in range(n)]
-        return w, self.mem(self.s["z80ram"], 0x2000), struct.unpack(">H", self.mem(self.s["snd_spbad"], 2))[0]
+        ram = bytearray(self.mem(self.s["z80ram"], 0x2000))
+        ram[0x1618] = ram[0x15FB] = 0           # displacements the driver writes into its own code: not by zs_fmpatch
+        return w, ram, struct.unpack(">H", self.mem(self.s["snd_spbad"], 2))[0]
 
     def write_long(self, a, v):
         self.cmd("write %X %08X" % (a, v))

@@ -286,7 +286,7 @@ r3d_enter:
 	movem.l	d0/a0,-(a7)
 	st	r3d_hold
 	lea	cram,a0
-	moveq	#(64/2)-1,d0
+	moveq	#(2*64/2)-1,d0			; (and clut_cur, just after)
 .c:	clr.l	(a0)+
 	dbf	d0,.c
 	st	cram_chg
@@ -732,8 +732,7 @@ r3d_post:
 	move.w	r3d_prev,r3d_gq1
 	move.w	#1,r3d_qd
 	move.l	a1,G_QARG
-.sent:	move.w	#1,gpu_mode
-	move.w	#1,gpu_busy
+.sent:	move.w	#1,gpu_busy
 	movem.l	(a7)+,d0-d2/a0-a2
 	rts
 

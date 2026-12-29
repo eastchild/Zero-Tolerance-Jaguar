@@ -24,9 +24,11 @@ vdp_code:	ds.w	1
 vdp_pend:	ds.w	1
 vdp_fill:	ds.w	1
 cram:		ds.w	64
+clut_cur:	ds.w	64		; the same in RGB16 (vdp_data_w1); just after cram: r3d_enter
 vsram:		ds.w	40
 clut_next:	ds.w	64
 md2rgb:		ds.w	512
+md2rgbw:	ds.w	2048		; the same, by the colour word itself (offset 0000 BBB0 GGG0 RRR0)
 	.long
 vdp_par:	ds.l	32		; GPU parameter block
 g2_hlist:	ds.l	4*128		; GPU 2D: high priority tiles of the line being drawn
@@ -49,6 +51,7 @@ ray_probe:	ds.b	1		; probe ray: draws and records nothing
 ray_nop:	ds.b	1		; no probe rays in this view
 		ds.b	1
 	.long				; (the GPU reads the next ones)
+spr_raw:	ds.l	2*80		; SAT entries spr_list was made from (vdp_sprites)
 spr_list:	ds.l	8*80
 
 z80ram:		ds.b	$2000
@@ -107,7 +110,6 @@ r3d_skyrows:	ds.w	1		; view rows down to the last one of sky (r3d_palbg)
 r3d_zview:	ds.w	1		; last view that had a wall with holes
 r3d_fbsky:	ds.l	3		; same for the frame in FB3D_0 / FB3D_1 / FB3D_2
 gpu_prog:	ds.w	1		; GPU program loaded: 0 = 2D (gpu.s), 1 = 3D (gpu3d.s)
-gpu_mode:	ds.w	1		; mode of the frame being drawn (becomes disp_mode)
 	.long
 r3d_tcur:	ds.l	1		; jag_vbl when the current view was stored
 r3d_tick:	ds.l	1		; jag_vbl of the last game iteration (r3d_pace)
@@ -173,6 +175,7 @@ snd_spdif:	ds.l	1		; stack found after a bad pass
 snd_spbad:	ds.w	1		; bad passes
 	.long
 snd_ring:	ds.l	SND_RING	; YM2612 / PSG writes for the DSP
+op_last:	ds.l	1		; object list op_refresh showed last (gpu2dl5.s)
 vdp_vbs:	ds.b	1		; VBlank since the last status read (vdp.s)
 snd_dac_mode:	ds.b	1
 snd_dac_busy:	ds.b	1		; a sample started, its end not yet seen

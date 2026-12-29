@@ -90,6 +90,15 @@ REPLACE = {
     # interrupts masked for long (DMA queue, background rows, sound command): the display's part of the
     # VBlank must still run, only the game's waits (main.s vbl_isr)
     **{a: ["st\tgm_mask"] for a in (0x0007AE, 0x001528, 0x00D796)},
+    # pad read ($80C): 8 changes of TH and 9 reads through the HAL to tell a 6-button pad, always the same
+    # answer here: the 3-button byte (md_pad), and 0 for the other buttons. No need of the Z80 bus
+    0x00080C: ["lea\t-$7FD2(a6),a0", "move.w\t(a0),-$7FCE(a6)", "move.b\tmd_pad+1,(a0)+", "clr.b\t(a0)", "rts"],
+    # title screen, too slow for one frame per VBlank: its 3 x 8 colour writes, and the two loops of its
+    # scroll table (vdp.s vdp_cram8, title_flat, title_floor)
+    **{a + i: ["jsr\tvdp_cram8"] if i == 0 else [";"] for a in (0x01D164, 0x01D178, 0x01D18C) for i in range(0, 16, 2)},
+    0x01D260: ["jsr\ttitle_flat"], 0x01D262: [";"],
+    0x01D29E: ["jsr\ttitle_floor"],
+    **{a: [";"] for a in (0x01D2A0, 0x01D2A2, 0x01D2A4, 0x01D2A6, 0x01D2AA, 0x01D2AC, 0x01D2AE, 0x01D2B0, 0x01D2B4, 0x01D2B6)},
 }
 
 # Long immediates: force "keep as is" / "relocate as data address"

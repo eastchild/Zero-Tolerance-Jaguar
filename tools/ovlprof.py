@@ -18,7 +18,7 @@ def main():
     m = re.search(r"^\s*\d+\s+=([0-9A-F]{8})\s+OVL_BASE\b", lst, re.M)
     base = int(m.group(1), 16)
     first = {}                                   # first instruction text -> overlay name
-    names = {"ovt:": "T", "ovl1:": "L1", "ovl2:": "L2", "ovl3:": "L3", "ovl4:": "L4"}
+    names = {"ovt:": "T", "ovl1:": "L1", "ovl2:": "L2", "ovl3:": "L3", "ovl4:": "L4", "ovl5:": "L5"}
     lines = lst.split("\n")
     for i, ln in enumerate(lines):
         for lab, nm in names.items():
@@ -46,7 +46,7 @@ def main():
             # which block: by the immediate of its first movei / load
             cur = "L1" if "ff00ff" in ops.lower() else "L2" if mm.group(2) == "movei" and "r2" in ops \
                 else "L3" if mm.group(2) == "movei" and "r0" in ops else "L4" if mm.group(2) == "load" and "r10" in ops \
-                else "T"
+                else "L5" if mm.group(2) == "movei" and "r19" in ops else "T"
         if pc == idle[1]:
             frames += 1
         if idle[0] <= pc < idle[1]:
