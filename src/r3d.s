@@ -485,8 +485,20 @@ r3d_kick:
 	dbne	d1,.bk
 	beq.s	.pbok
 .pb:	bsr	r3d_palbg
-.pbok:
-	lea	r3d_par,a0
+	bra.s	.draw
+.pbok:	; the camera has reached the current view and a frame shows it already: not the same picture again
+	; (the GPU and the blitter would only slow the game down)
+	cmpi.w	#256,d7
+	bne.s	.draw
+	move.w	r3d_views,d0
+	move.l	r3d_skyxy,d1
+	cmp.w	r3d_full,d0
+	bne.s	.new
+	cmp.l	r3d_fullsky,d1
+	beq	.done
+.new:	move.w	d0,r3d_full
+	move.l	d1,r3d_fullsky
+.draw:	lea	r3d_par,a0
 	move.l	#TEX_BASE,Q3_TEX*4(a0)
 	move.l	#r3d_cols,Q3_COLS*4(a0)
 	; sprites of the current view, far to near (insertion sort into r3d_gspr)
@@ -735,7 +747,10 @@ r3d_frame3d:
 	bne.s	.busy
 	tst.w	r3d_qd
 	beq.s	.now
-	move.l	G_QARG,d1			; queued too late (the GPU had checked): start it now
+	move.l	G_QARG,d1
+	beq.s	.ret				; done already, since frame_flip3d looked: it notes that at the
+						; next VBlank (a frame started with block 0 wrote anywhere)
+	; queued too late (the GPU had checked): start it now
 	moveq	#0,d0
 	move.l	d0,G_QARG
 	move.l	d1,G_ARG

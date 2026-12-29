@@ -637,7 +637,7 @@ fait environ 11.
 - Une colonne de texture est d'abord copiée en couleurs dans la RAM du GPU (cache des deux
   dernières), puis étirée : les boucles de lignes ne lisent plus la DRAM.
 - Colonnes écrites par 2 (longs) ou par 4 (`storep`) quand elles montrent le même mur ; très près, les
-  mêmes texels sur deux lignes ; très loin, un texel sur 2 ou 4.
+  mêmes texels sur deux lignes ; très loin, un texel sur 2 ou 4. (Remplacé : voir « bords des murs » plus bas.)
 - **Règle mesurée** : un accès à la RAM locale juste après une écriture en DRAM attend ~12 ticks. D'où deux
   lectures puis deux écritures : 16,4 ticks par ligne au lieu de 28. Anticiper la lecture seule ne gagne rien.
 - L'OP garde le bus pendant qu'il lit une ligne : objets recadrés (arme), ciel limité à sa hauteur utile.
@@ -786,6 +786,29 @@ refaite après la première ligne de la vue. Trois causes, trois corrections :
 
 Mesuré en jeu : 0 trame en retard sur 3 600 (NTSC, PAL), 0 image décalée sur 3 600 ; avant, 9 sur 1 200. Même vitesse.
 `emucheck.py --game` compte maintenant les listes en retard.
+
+## 2026-12-29 — bords des murs (effet d'escalier)
+
+Les murs étaient dessinés par groupes de 2 ou 4 colonnes à la même hauteur, arrondie à un nombre pair de lignes : les
+bords avançaient par marches de 4 × 2 à 4 pixels. `r3dcheck.py` ne le voyait pas (tolérance de 4 pixels).
+- **Méthode** (celle de Wolfenstein 3D sur Jaguar, relevée dans jagrun) : chaque colonne à sa propre hauteur, calculée
+  au 1/1024 de ligne ; le blitter étire la colonne de texture préparée dans la RAM du GPU (`gpu3d.s` `wall`, `geom`).
+- **Deux colonnes à la fois** quand elles couvrent exactement les mêmes lignes (pixels de 32 bits, `expandm`) : même
+  image, et moitié moins de bus. Sans cela le blitter ralentissait le jeu (niveau 3 : 11 → 6 itérations/s).
+- **Images identiques** : quand la caméra a rejoint la dernière vue, la même image n'est plus redessinée (`r3d_kick`).
+- **Deux défauts trouvés** : murs en pente (escaliers) décalés de 1 à 3 lignes ; une image en attente déjà finie pouvait
+  être relancée avec un bloc nul (`r3d_frame3d`), ce qui écrivait n'importe où en mémoire.
+- **`r3dcheck.py`** : tolérance de 1 pixel, référence calculée en virgule flottante.
+
+Vitesse (jagrun, durées de la console, images/s puis itérations/s) :
+
+| | avant | après |
+|---|---|---|
+| niveau 0 | 16,4 / 10,6 | 18,6 / 10,8 |
+| niveau 3 (murs proches) | 21,4 / 10,6 | 23,0 / 9,5 |
+| niveau 14 | 18,6 / 10,6 | 20,4 / 10,9 |
+
+Programme GPU : 3 832 octets, 3 912 en version diag (limite 4 064).
 
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.

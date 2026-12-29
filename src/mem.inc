@@ -38,11 +38,10 @@ FB2D_SIZE	equ	FB2D_W*FB2D_H
 FB2D_0		equ	$100000
 FB2D_1		equ	FB2D_0+FB2D_SIZE
 
-; 3D frames: 320x200, 16 bpp, and one row more: the wall loops draw two rows at a time and may
-; write the row above or below the frame (gpu3d.s draw)
+; 3D frames: 320x200, 16 bpp
 FB3D_W		equ	320
 FB3D_H		equ	200
-FB3D_SIZE	equ	FB3D_W*(FB3D_H+1)*2
+FB3D_SIZE	equ	FB3D_W*FB3D_H*2
 FB3D_0		equ	$140000
 FB3D_1		equ	FB3D_0+FB3D_SIZE
 FB3D_2		equ	FB3D_1+FB3D_SIZE

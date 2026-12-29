@@ -5,9 +5,8 @@ Default: the 44 levels, four at a time (about ten minutes).
 
 The game is played in jagrun (Super Fast mode) on several levels at once. Each time the GPU reaches the
 end of a frame, its parameter block, face lists, textures and sprites are read, the frame is drawn
-again column by column, without the GPU program's shortcuts (columns drawn 2 or 4 at once, texels
-skipped, rows doubled), and compared. The shortcuts move details by a few pixels: a pixel is wrong if
-its colour is nowhere in the reference within 4 pixels. A frame passes with less than 1 % of them.
+again in floating point and compared: a pixel is wrong if its colour is nowhere in the reference within
+1 pixel (a wider margin hides stairs along the walls). A frame passes with less than 1 % of them.
 Pictures of the worst frame per level (GPU | reference | wrong pixels): work/r3dcheck/.
 """
 import argparse
@@ -76,7 +75,7 @@ def render(rd, tie=0):
                 w = max(1, e[1][0] - e[0][0])
                 layer = cols[r[5] & 1]
                 for x in range(xa, xb):
-                    t = (x - xa) * 256 / w
+                    t = (x * 256 + 128 - e[0][0]) / w if w >= 256 else (x - xa) * 256 / w
                     iz = int(e[0][1] + (e[1][1] - e[0][1]) * t)
                     if iz > layer[x][0] * (1 + tie):
                         layer[x] = (iz, e[0][2] + (e[1][2] - e[0][2]) * t, r)
@@ -93,14 +92,16 @@ def render(rd, tie=0):
             if not iz or (layer and iz <= cols[0][x][0]):
                 continue
             nsee += layer
-            h = max(1, iz * 5 >> 10)
+            h = max(1, iz * 5 / 1024)
             u = min(255, max(0, int(uz / iz) >> 3))
             up, lo = r[8 + (u >> 6) * 2], r[9 + (u >> 6) * 2]
             column = np.concatenate((strip(up)[u & 63], strip(lo)[u & 63]))
             slope = r[6] + (r[7] - r[6]) * u / 256 if r[4] else 0           # stairs
             top = 100 - h / 2 + h * (eye / 16 + slope) / 64
-            ys = np.arange(max(0, round(top)), min(H, round(top + h)))
-            c = column[np.clip((ys + .5 - top) * 128 / h, 0, 127).astype(int)]
+            ys = np.arange(max(0, round(top)), min(H, max(round(top) + 1, round(top + h))))
+            v = np.clip((ys + .5 - top) * 128 / h, 0, 127).astype(int)
+            v = v & ~3 | 2 if h < 32 else v | (h < 64)                      # far: one texel of 4 or 2 (expand4, 2)
+            c = column[v]
             v = pal[c]
             if layer:
                 ys, v = ys[c != 0], v[c != 0]
@@ -121,7 +122,7 @@ def render(rd, tie=0):
     return np.frombuffer(rd(q[0], W * H * 2), ">u2").reshape(H, W).astype(np.int64), ref, nfaces, nsee, q[21]
 
 
-def compare(fb, ref, r=4):
+def compare(fb, ref, r=1):
     ok = np.zeros((H, W), bool)
     pad = np.pad(ref, r, constant_values=-1)
     for dy in range(-r, r + 1):

@@ -117,6 +117,10 @@ r3d_gspr:	ds.b	16*R3D_MAXS	; sprites sorted far to near, for the GPU
 r3d_ns:		ds.w	1
 		ds.w	1
 r3d_slots:	ds.b	R3D_NSLOT*SLOT_SIZE	; finished views
+r3d_fullsky:	ds.l	1		; r3d_skyxy and r3d_views of the last frame drawn with the camera
+r3d_full:	ds.w	1		; at the current view (r3d_kick)
+		.even
+		.long
 r3d_par:	ds.l	32		; GPU parameter block (gpu3d.s Q_*): scratch set built
 					; by r3d_kick, sent by r3d_post as a copy in r3d_blocks
 r3d_pbs:	ds.b	2*R3D_PB	; palettes and background (r3d_palbg), two sets
