@@ -77,7 +77,10 @@ diag_vbl:
 	cmpi.w	#4,d0
 	bcc.s	.bg
 	moveq	#0,d1				; blink
-.bg:	move.w	d1,BG
+.bg:	cmpi.w	#3,disp_mode		; the scrolling title: BG shows through the planes, the game's colour stays
+	beq.s	.cnt
+	move.w	d1,BG
+.cnt:
 	subq.w	#1,diag_cnt
 	bne	.ret
 	move.w	diag_hz,diag_cnt
@@ -210,7 +213,7 @@ diag_fatal:
 	andi.w	#$7FF,d0
 	cmp.w	a_vde,d0
 	bcs.s	.w1
-	bsr	op_refresh
+	jsr	op_refresh
 .w2:	move.w	VC,d0
 	andi.w	#$7FF,d0
 	cmp.w	a_vde,d0
@@ -299,7 +302,7 @@ diag_op:
 	moveq	#64,d6				; x2
 	moveq	#0,d7
 	move.l	#O_DEPTH8,a2
-	bsr	op_bmp
+	jsr	op_bmp
 	bsr.s	diag_opc
 	move.l	#OP_PERF,d1
 	movem.l	(a7)+,d2-d3

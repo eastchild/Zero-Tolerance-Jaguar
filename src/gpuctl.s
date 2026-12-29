@@ -13,8 +13,12 @@ gpu_load:
 	move.l	12(a0),d0			; its resident part (longs, gpu.s header): the overlays
 	lsl.l	#2,d0				; stay in DRAM, the GPU copies them when needed
 	clr.w	gpu_prog
+	clr.l	FB2D_0+8			; no tree of an object list there (gpu2dl5.s OPL_OK)
+	clr.l	FB2D_1+8
+	bsr.s	und_init			; (the layers are all drawn again)
 	bra.s	gpu_copy
 gpu_load3d:
+	bsr	und_init			; (the HUD's own: hud_mix)
 	lea	gpu3d_image,a0
 	move.l	#gpu3d_image_end-gpu3d_image+3,d0
 	move.w	#1,gpu_prog
@@ -28,6 +32,35 @@ gpu_copy:
 	move.l	d0,G_CMD
 	move.l	d0,G_DONE
 	move.l	d0,G_QARG
+	rts
+
+; no mixed colour yet (mem.inc UND_TAB). Uses a1.
+und_init:
+	move.l	d1,-(a7)
+	lea	UND_TAB,a1
+	move.w	#($400/4),d1			; (and the count of UND_LIST, after it)
+.cl:	clr.l	(a1)+
+	dbf	d1,.cl
+	move.l	(a7)+,d1
+	rts
+; the mixed colours of the CLUT from the 64 colours a0 (RGB16). Uses d0-d3, a1-a2.
+und_clut:
+	lea	CLUT+(64*2),a1
+	lea	UND_LIST,a2
+	move.l	(a2)+,d0
+	bra.s	.nx
+.lp:	move.w	(a2)+,d1
+	move.w	(a0,d1.w),d1
+	move.w	(a2)+,d2
+	move.w	(a0,d2.w),d2
+	move.w	d1,d3				; mean of each field: common bits + half of the others
+	and.w	d2,d3
+	eor.w	d1,d2
+	andi.w	#$F7BE,d2
+	lsr.w	#1,d2
+	add.w	d3,d2
+	move.w	d2,(a1)+
+.nx:	dbf	d0,.lp
 	rts
 
 gpu_start:
@@ -104,14 +137,17 @@ frame_flip:
 	bsr	diag_stage
 	.endif
 	move.l	fb_drawing,fb_shown
-	move.w	gpu_mode,disp_mode
-	tst.w	gpu_mode
-	bne.s	.done				; 3D frame: no CLUT
+	move.l	G_DONE,d0
+	beq.s	.fb
+	moveq	#3,d0				; an object list (gpu2dl5.s)
+.fb:	move.w	d0,disp_mode
 	lea	clut_next,a0
 	lea	CLUT,a1
 	moveq	#64/2-1,d0
 .cl:	move.l	(a0)+,(a1)+			; CLUT is 16-bit Tom space: longs are fine (two entries)
 	dbf	d0,.cl
+	lea	clut_next,a0
+	bsr	und_clut
 	move.w	bg_next,BG
 .done:	rts
 
@@ -176,7 +212,10 @@ frame_start:
 	clr.w	r3d_vblk			; the view area is blanked again by the next view
 	bsr	gpu_load
 	bra.s	.go
-.to3d:	bsr	gpu_load3d
+.to3d:	cmpi.w	#3,disp_mode			; the 3D frames overwrite the layers shown
+	bne.s	.lk
+	move.w	#2,disp_mode
+.lk:	bsr	gpu_load3d
 	st	cram_chg			; the CLUT and the HUD panels: 2D mode did not follow them
 	st	r3d_palchg
 	st	hud_inval
@@ -191,9 +230,10 @@ frame_start:
 	bsr	vdp_prepare			; parameter block + sprite list + palette snapshot
 	move.l	#vdp_par,d1
 	moveq	#2,d0
+	moveq	#0,d3
+	move.l	d3,G_DONE
 	move.l	d1,G_ARG
 	move.l	d0,G_CMD
-	clr.w	gpu_mode
 	move.w	#1,gpu_busy
 	.if	ZT_TEST
 	bsr	gpu_wait			; test build (fbcmp): the game waits, so the VRAM does

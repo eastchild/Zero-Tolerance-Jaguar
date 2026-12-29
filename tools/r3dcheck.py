@@ -5,9 +5,8 @@ Default: the 44 levels, four at a time (about ten minutes).
 
 The game is played in jagrun (Super Fast mode) on several levels at once. Each time the GPU reaches the
 end of a frame, its parameter block, face lists, textures and sprites are read, the frame is drawn
-again column by column, without the GPU program's shortcuts (columns drawn 2 or 4 at once, texels
-skipped, rows doubled), and compared. The shortcuts move details by a few pixels: a pixel is wrong if
-its colour is nowhere in the reference within 4 pixels. A frame passes with less than 1 % of them.
+again in floating point and compared: a pixel is wrong if its colour is nowhere in the reference within
+1 pixel (a wider margin hides stairs along the walls). A frame passes with less than 1 % of them.
 Pictures of the worst frame per level (GPU | reference | wrong pixels): work/r3dcheck/.
 """
 import argparse
@@ -28,7 +27,7 @@ from jagrun import symbols                                                  # no
 from sndeq import JAGRUN                                                    # noqa: E402
 
 OUT = os.path.join(PROJ, "work", "r3dcheck")
-W, H, NEAR, G_ARG, MD_LEVEL = 320, 200, 24, 0xF03FFC, 0x1F28FD
+W, H, NEAR, G_ARG, MD_LEVEL, A6 = 320, 200, 24, 0xF03FFC, 0x1F28FD, 0x1F8000
 
 
 def sdiv(a, b):
@@ -42,7 +41,7 @@ def render(rd, tie=0):
     long = lambda ad, n=1: np.frombuffer(rd(ad, 4 * n), ">u4").astype(np.int64)
     word = lambda ad, n: np.frombuffer(rd(ad, 2 * n), ">i2").astype(np.int64)
     q = [int(x) for x in long(int(long(G_ARG)[0]), 24)]
-    cx, cy, cc, cs = (x - (x >> 31 << 32) for x in q[3:7])
+    cx, cy, cc, cs, eye = (x - (x >> 31 << 32) for x in q[3:8])
     pal = long(q[12], 32) & 0xFFFF
     ref = np.zeros((H, W), np.int64)
     y, ad = 0, q[15]
@@ -76,7 +75,7 @@ def render(rd, tie=0):
                 w = max(1, e[1][0] - e[0][0])
                 layer = cols[r[5] & 1]
                 for x in range(xa, xb):
-                    t = (x - xa) * 256 / w
+                    t = (x * 256 + 128 - e[0][0]) / w if w >= 256 else (x - xa) * 256 / w
                     iz = int(e[0][1] + (e[1][1] - e[0][1]) * t)
                     if iz > layer[x][0] * (1 + tie):
                         layer[x] = (iz, e[0][2] + (e[1][2] - e[0][2]) * t, r)
@@ -93,23 +92,26 @@ def render(rd, tie=0):
             if not iz or (layer and iz <= cols[0][x][0]):
                 continue
             nsee += layer
-            h = max(1, iz * 5 >> 10)
+            h = max(1, iz * 5 / 1024)
             u = min(255, max(0, int(uz / iz) >> 3))
             up, lo = r[8 + (u >> 6) * 2], r[9 + (u >> 6) * 2]
             column = np.concatenate((strip(up)[u & 63], strip(lo)[u & 63]))
-            top = 100 - h / 2
-            ys = np.arange(max(0, round(top)), min(H, round(top + h)))
-            c = column[np.clip((ys + .5 - top) * 128 / h, 0, 127).astype(int)]
-            v = pal[c + (16 if r[4] else 0)]
+            slope = r[6] + (r[7] - r[6]) * u / 256 if r[4] else 0           # stairs
+            top = 100 - h / 2 + h * (eye / 16 + slope) / 64
+            ys = np.arange(max(0, round(top)), min(H, max(round(top) + 1, round(top + h))))
+            v = np.clip((ys + .5 - top) * 128 / h, 0, 127).astype(int)
+            v = v & ~3 | 2 if h < 32 else v | (h < 64)                      # far: one texel of 4 or 2 (expand4, 2)
+            c = column[v]
+            v = pal[c]
             if layer:
                 ys, v = ys[c != 0], v[c != 0]
             ref[ys, x] = v
     for i in range(q[21]):                                                  # sprites
         x, yy, w, h, z, fl = (int(v) for v in word(q[20] + 16 * i, 6))
         gfx = np.frombuffer(rd(int(long(q[20] + 16 * i + 12)[0]), 2048), "u1").reshape(32, 64)
-        x0, y0, wp, hp = x * 5 >> 1, H // 4 + (yy * 5 >> 2), w * 5 >> 1, h * 5 >> 2
+        x0, y0, wp, hp = x, yy, w, h
         for sx in range(max(0, x0), min(W, x0 + wp)):
-            if cols[0][sx][0] >= z << 8:
+            if cols[0][sx][0] >= z << 4:
                 continue
             c = (sx - x0) * 64 // wp
             c = 63 - c if fl & 1 else c
@@ -120,7 +122,7 @@ def render(rd, tie=0):
     return np.frombuffer(rd(q[0], W * H * 2), ">u2").reshape(H, W).astype(np.int64), ref, nfaces, nsee, q[21]
 
 
-def compare(fb, ref, r=4):
+def compare(fb, ref, r=1):
     ok = np.zeros((H, W), bool)
     pad = np.pad(ref, r, constant_values=-1)
     for dy in range(-r, r + 1):
@@ -135,11 +137,8 @@ def picture(fb, ref, bad, path):
     Image.fromarray(np.concatenate((rgb(fb), rgb(ref), np.repeat(bad[..., None] * 255, 3, 2).astype("u1")), 1)).save(path)
 
 
-def play(rom, mapfile, level, frames):
-    s = symbols(mapfile)
-    lst = open(os.path.join(os.path.dirname(mapfile), "gpu3d.lst")).read()
-    lines = lst[lst.index("\n", re.search(r"^\s*\d+\s+g3_fend:", lst, re.M).start()):]
-    fend = 0xF03000 + int(next(m.group(1) for m in re.finditer(r"^\s*\d+\s+([0-9A-F]{8})\s+[0-9A-Fx]{4}", lines, re.M)), 16)
+def start(rom, s, level):
+    """jagrun session in the level, first view shown (s: symbols) -> process, command, memory read"""
     p = subprocess.Popen([JAGRUN, rom, "--agent", "--super", "--dirty-start", "7"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 
@@ -153,13 +152,12 @@ def play(rom, mapfile, level, frames):
 
     def rd(ad, n):
         return b"".join(bytes.fromhex(c("mem %X %d" % (ad + i, min(4096, n - i)))["hex"]) for i in range(0, n, 4096))
-    num = lambda name, n: int.from_bytes(rd(s[name], n), "big")
     p.stdout.readline()
     c("until 68k %X 900" % s["zt_01CDEE"])                                  # skip the logos: straight to the game
     c("set 68k a7=%X" % (int(c("regs 68k")["regs"]["a7"], 16) + 4))
     c("set 68k pc=%X" % s["zt_000D98"])
     for i in range(80):
-        if num("r3d_views", 2):                                             # (one more Start opens the map)
+        if any(rd(s["r3d_views"], 2)):                                           # (one more Start opens the map)
             break
         if level:
             c("write %X %02X" % (MD_LEVEL, level))
@@ -167,10 +165,33 @@ def play(rom, mapfile, level, frames):
             c("pad " + k)
             c("run %d" % (20 if k == "none" else 8))
     c("run 130")                                                            # the fade in
+    return p, c, rd
+
+
+def stairs(rd):
+    """cells of the level's stairs where the player can stand (types $12-$15)"""
+    at, kind = int.from_bytes(rd(A6 - 0x6FDC, 4), "big"), rd(A6 - 0x43A, 256)
+    return [(i % 32, i // 32) for i, k in enumerate(rd(at, 1024)) if 0x12 <= kind[k] <= 0x15]
+
+
+def play(rom, mapfile, level, frames):
+    s = symbols(mapfile)
+    lst = open(os.path.join(os.path.dirname(mapfile), "gpu3d.lst")).read()
+    lines = lst[lst.index("\n", re.search(r"^\s*\d+\s+g3_fend:", lst, re.M).start()):]
+    fend = 0xF03000 + int(next(m.group(1) for m in re.finditer(r"^\s*\d+\s+([0-9A-F]{8})\s+[0-9A-Fx]{4}", lines, re.M)), 16)
+    p, c, rd = start(rom, s, level)
+    num = lambda name, n: int.from_bytes(rd(s[name], n), "big")
     rnd, worst = random.Random(level), (-1,)
     done = nbad = nfaces = nspr = nsee = 0
+    cells = stairs(rd)
     for i in range(frames):
-        c("pad " + rnd.choice(("up", "up", "right", "left", "up+right", "up+b", "down")))
+        if cells and i >= frames * 3 // 4:                                  # the last views: in the stairs (sloped walls)
+            x, y, a = *rnd.choice(cells), rnd.randrange(512)
+            for off, v in ((0x7214, x * 256 + 128), (0x7212, y * 256 + 128), (0x71FC, a)):
+                c("write %X %04X" % (A6 - off, v))
+            for off in (0x7200, 0x71FE):
+                c("write %X %s" % (A6 - off, rd(0x8124 + a * 4 + 0x7200 - off, 2).hex()))
+        c("pad " + rnd.choice(("up", "up", "right", "left", "up+right", "up+b", "down", "a+up", "a+down")))
         c("run %d" % rnd.randrange(25, 70))
         c("until gpu %X 60" % fend)
         if not num("gpu_prog", 2):                                          # the 2D program is loaded: a menu, the map
@@ -179,7 +200,7 @@ def play(rom, mapfile, level, frames):
         bad = compare(fb, ref)
         done += 1
         if bad.mean() >= .01:       # a sliding door is there twice in one plane: rounding decides which is seen
-            bad &= compare(fb, render(rd, .01)[1])
+            bad &= compare(fb, render(rd, .01)[1]) & compare(fb, render(rd, -.01)[1])
         share = bad.mean() * 100
         nbad += share >= 1
         nfaces += nf

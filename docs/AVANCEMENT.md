@@ -483,7 +483,7 @@ vrai chiffre.)
   le retour de trame), pointeurs de tables déjà relogés, déplacements auto-modifiés
   (`SMC_DISP`), fausse relocation dans les données son (`SOUND_DATA` exclu).
 - **Synthétiseur DSP** (`src/dsp.s`, tables `tools/dsptab.py`) : la mélodie, pas le timbre
-  YM2612 (choix validé). Interruption I2S à 21,9 kHz (banque 0) : 6 sinus FM, 3 carrés PSG, le
+  YM2612 (choix validé ; FM complète depuis le 2026-12-29, voir plus bas). Interruption I2S à 21,9 kHz (banque 0) : 6 sinus FM, 3 carrés PSG, le
   bruit, le DAC lu directement en cartouche. Boucle principale (banque 1) toutes les 64
   échantillons (~3 ms ; elle n'attend que sur la RAM locale, le bus reste libre) : écritures de
   l'anneau, enveloppes, nouvel échantillon DAC. Chaque voie FM suit sa porteuse la plus forte :
@@ -637,7 +637,7 @@ fait environ 11.
 - Une colonne de texture est d'abord copiée en couleurs dans la RAM du GPU (cache des deux
   dernières), puis étirée : les boucles de lignes ne lisent plus la DRAM.
 - Colonnes écrites par 2 (longs) ou par 4 (`storep`) quand elles montrent le même mur ; très près, les
-  mêmes texels sur deux lignes ; très loin, un texel sur 2 ou 4.
+  mêmes texels sur deux lignes ; très loin, un texel sur 2 ou 4. (Remplacé : voir « bords des murs » plus bas.)
 - **Règle mesurée** : un accès à la RAM locale juste après une écriture en DRAM attend ~12 ticks. D'où deux
   lectures puis deux écritures : 16,4 ticks par ligne au lieu de 28. Anticiper la lecture seule ne gagne rien.
 - L'OP garde le bus pendant qu'il lit une ligne : objets recadrés (arme), ciel limité à sa hauteur utile.
@@ -667,9 +667,11 @@ fait environ 11.
   6 200 images dans MAME sans arrêt.
 
 ### Limites connues
-- Longs couloirs et grands espaces : 5 à 8 itérations/s ; c'est le calcul de visibilité du jeu.
+- Longs couloirs et grands espaces : 5 à 8 itérations/s ; c'est le calcul de visibilité du jeu (corrigé : voir
+  « longs couloirs et grands espaces » plus bas).
 - Une nouvelle image d'ennemi coûte ~4 VBlanks la première fois (lissage `spr_s2x`, cache de 64).
-- Un changement de musique masque les interruptions ~24 lignes de trop : une trame peut être décalée.
+- Un changement de musique masque les interruptions ~24 lignes de trop : une trame peut être décalée (corrigé : voir
+  « image décalée vers le bas » plus bas).
 - Rien n'est encore mesuré sur une vraie console.
 
 ## 2026-12-28 (fin) — corrections après l'audit
@@ -678,7 +680,7 @@ fait environ 11.
   `work/`), et `explore_script.txt` dans `tools/`. Sans trace, `build.py` s'arrête (il produisait une ROM à
   laquelle il manquait 25 points d'entrée). `work/` ne contient plus rien d'indispensable.
 - **`build.py`** : s'arrête si la ROM Mega Drive n'est pas la bonne. `../output` n'est plus écrit à chaque
-  construction, mais par `--release`, avec la date et l'heure dans le nom.
+  construction, mais par `--release` (sans date dans le nom : la ROM précédente est remplacée).
 - **Plantage en ROM DIAG** (`diag.s` `diag_fatal`) : bordure violette, dernière image, et
   `E<fatal_code> <fatal_pc> <fatal_info>` en hexadécimal (E01 : saut vers l'adresse inconnue
   `fatal_info` ; sinon numéro du vecteur). La ROM normale reste sur l'écran rouge.
@@ -710,9 +712,156 @@ fait environ 11.
   fin de partie dans les 3 zones, démo, départ en zones 2 et 3 ; textes passés avec Start ou lus jusqu'au
   bout (zones 1 et 3, fin de partie en zones 1 et 3).
 
+## 2026-12-28 — longs couloirs et grands espaces (`src/raywalk.s`)
+
+Le jeu cherche les murs visibles avec 65 rayons (129 si le joueur est dans une case spéciale), suivis case par
+case dans la carte : le coût montait avec la distance. Mesures en cadence exacte (jagrun, NTSC) :
+
+| | itérations/s avant | après | images/s avant | après |
+|---|---|---|---|---|
+| niveau 14, vue fixe lente | 5,5 | 9,5 | 17,5 | 17,5 |
+| niveau 3, vue fixe lente | 6,5 | 11,5 | 16,0 | 16,5 |
+| niveau 0, parcours `perf.py` | 8,3 | 9,8 | 16,5 | 16,9 |
+| niveau 3 | 7,3 | 11,1 | 20,8 | 22,6 |
+| niveau 7 | 10,9 | 11,6 | 20,4 | 21,0 |
+| niveau 14 | 8,7 | 10,4 | 18,3 | 19,3 |
+
+### Principe
+- **Parcours** (`ray_xpyp`...) : un rayon avance sur deux files de cases ; celle qui saute le plus loin part
+  seule jusqu'à sa première case non vide, l'autre la rattrape dans une boucle courte. Même résultat.
+- **Moins de rayons** (`ray_view`) : après un mur, un rayon « sonde » part au bout de sa face. S'il touche la même
+  case, les rayons entre les deux sont inutiles ; sinon, recherche par moitiés. 129 → 56 ou 60 rayons, 65 → 27.
+- **Cases déjà vues** (`ray_seen`) : une case dont l'objet est noté est vidée jusqu'à la fin de la vue.
+- **Cases spéciales** (`ray_spec`) : table directe au lieu de `hal_dcall`.
+- Sans sonde : joueur sur une diagonale, ou sur un ennemi endormi (seul un rayon dans l'axe le réveille).
+
+### Défaut du jeu corrigé au passage
+Un ennemi qui se réveille écrasait la ligne du rayon en cours (`d1`, `$9C0E`) : le reste du rayon était faux.
+
+### Contrôle : `tools/viewcheck.py`
+Rejoue le calcul de visibilité dans unicorn, avec le code d'origine (`ZT_ORIGRAYS=1`) et le nouveau : murs vus dans
+chaque colonne, objets, RAM. 2 400 vues sur 16 niveaux : 17 vues différentes, 18 colonnes de murs
+sur 768 000. Les cas examinés sont des rayons d'origine qui passent, par arrondi, dans le coin entre deux murs.
+Limite acceptée : 1 % des vues.
+
+Autres contrôles : `r3dcheck` sur les 44 niveaux (une image du niveau 9 à 1,07 % : porte coulissante à deux positions
+dans le même plan ; le contrôle admet maintenant les deux sens de l'arrondi, niveau 9 relancé : OK), hwcheck, `emucheck`
+et `--game`, fins de zone, fins de partie, démo et mots de passe. Pas encore essayé dans BigPEmu ni sur console.
+
+## 2026-12-28 — retours de jeu : saut, secousses, arme, inventaire
+
+- **Hauteur du regard** (`r3d.s`, `gpu3d.s` `draw`) : en saut (A + haut), accroupi (A + bas) ou projeté par un
+  tir, le sol et les ennemis bougeaient mais pas les murs. Le jeu dessine un mur de `h` lignes `h * H / 64` lignes
+  plus bas (`$D202`, H = `-$71E6`) : le rendu GPU le fait aussi. H est interpolé entre deux vues comme la caméra, et
+  les sprites avec lui.
+- **Escaliers** : `-$6E8E`, pris jusqu'ici pour une ombre, est la hauteur ajoutée à chaque bout du mur (deux octets
+  signés). Les murs des escaliers en colimaçon sont maintenant en pente, et ne sont plus assombris.
+  Reste une différence : le jeu met une couleur unie (`$D074`) au-dessus et au-dessous de ces murs ; ici on voit le
+  ciel et le sol (le programme GPU est presque plein : 3 968 octets, 4 032 en version diag, limite 4 064).
+- **Ligne sous l'arme** (`hud_op`) : l'arme, agrandie par l'OP, s'arrêtait une ligne avant le bas de la vue, selon sa
+  hauteur (elle change en marchant) et selon l'émulateur : à une hauteur paire, la ligne vide se voit dans Virtual
+  Jaguar mais ni dans MAME ni dans jagrun. L'arme est maintenant deux lignes plus bas, et un objet de branchement
+  (`OP_CUT`, VC > bas de la vue) coupe ce qui dépasse : le résultat ne dépend plus de l'arrondi.
+- **Balancement en marchant** : le jeu ne le lance qu'à la vitesse $28, presque la vitesse maximale (environ 130
+  VBlanks après l'appui). Le seuil est maintenant 4 (`recomp/config.py`, `$EC38`). Différence voulue avec l'original.
+- **Changement d'arme** (`hud_weap`) : la nouvelle arme gardait l'image de l'ancienne. Ses tuiles sont chargées quand
+  l'arme est descendue hors du panneau, donc sans être vues ; l'image est refaite quand elle remonte.
+- **Inventaire** (touche C) : C fait tourner les cinq cases, celle du milieu est en service. Le bandeau n'était pas
+  redessiné (`hud_build` : signature en somme simple, la même quand des sprites échangent leurs places). La case du
+  milieu a un cadre orange (sa grille est orange dans l'original).
+- `r3dcheck.py` : saute et s'accroupit aussi ; dans les niveaux qui ont un escalier, le quart des vues y est pris.
+- `weapcheck.py` (nouveau) : prend les huit armes avec C et marche ; chacune a sa propre image et couvre la dernière
+  ligne de la vue, sans dépasser.
+
+## 2026-12-28 — image décalée vers le bas
+
+De temps en temps (moins de 1 % des trames), la vue s'affichait plus bas pendant une trame : la liste d'objets était
+refaite après la première ligne de la vue. Trois causes, trois corrections :
+- **Interruptions masquées par le jeu** (file DMA `$7AE`, quatre rangées du fond `$1528`, commande son `$D796`) :
+  jusqu'à 55 lignes de retard. `config.py` y remplace le masque par `gm_mask` : le VBlank refait la liste, et sa partie
+  jeu (GPU, manette, son) attend `vbl_unmask`, comme une interruption en attente (`main.s`).
+- **Ordre** : dans un VBlank réduit à la liste, `INT2` est écrit après elle (le GPU relancé la ralentissait : de 20 à
+  58 lignes).
+- **Marge** : l'interruption vient dès la fin de l'image 2D (224 lignes), 8 lignes plus tôt.
+
+Mesuré en jeu : 0 trame en retard sur 3 600 (NTSC, PAL), 0 image décalée sur 3 600 ; avant, 9 sur 1 200. Même vitesse.
+`emucheck.py --game` compte maintenant les listes en retard.
+
+## 2026-12-29 — bords des murs (effet d'escalier)
+
+Les murs étaient dessinés par groupes de 2 ou 4 colonnes à la même hauteur, arrondie à un nombre pair de lignes : les
+bords avançaient par marches de 4 × 2 à 4 pixels. `r3dcheck.py` ne le voyait pas (tolérance de 4 pixels).
+- **Méthode** (celle de Wolfenstein 3D sur Jaguar, relevée dans jagrun) : chaque colonne à sa propre hauteur, calculée
+  au 1/1024 de ligne ; le blitter étire la colonne de texture préparée dans la RAM du GPU (`gpu3d.s` `wall`, `geom`).
+- **Deux colonnes à la fois** quand elles couvrent exactement les mêmes lignes (pixels de 32 bits, `expandm`) : même
+  image, et moitié moins de bus. Sans cela le blitter ralentissait le jeu (niveau 3 : 11 → 6 itérations/s).
+- **Images identiques** : quand la caméra a rejoint la dernière vue, la même image n'est plus redessinée (`r3d_kick`).
+- **Deux défauts trouvés** : murs en pente (escaliers) décalés de 1 à 3 lignes ; une image en attente déjà finie pouvait
+  être relancée avec un bloc nul (`r3d_frame3d`), ce qui écrivait n'importe où en mémoire.
+- **`r3dcheck.py`** : tolérance de 1 pixel, référence calculée en virgule flottante.
+
+Vitesse (jagrun, durées de la console, images/s puis itérations/s) :
+
+| | avant | après |
+|---|---|---|
+| niveau 0 | 16,4 / 10,6 | 18,6 / 10,8 |
+| niveau 3 (murs proches) | 21,4 / 10,6 | 23,0 / 9,5 |
+| niveau 14 | 18,6 / 10,6 | 20,4 / 10,9 |
+
+Programme GPU : 3 832 octets, 3 912 en version diag (limite 4 064).
+
+## 2026-12-29 — écrans 2D : images coupées, titre fluide
+
+**Images coupées et remontées au mauvais endroit** (carte, briefing, carte d'identité, copyright) : ce n'était pas la
+résolution. Le blitter lit une phrase source de plus avec `SRCENX` ; il ne la faut que si la source commence plus loin
+dans sa phrase que la destination. Sinon la ligne arrive 8 pixels trop à gauche (console, BigPEmu, jagrun ; MAME ne le
+montre pas). Corrigé dans `gpu2dl2.s` (`lay_blit`). Pixels faux avant → après : briefing 59 % → 0, carte d'identité
+31 % → 0, carte 19,65 % → 0, copyright 6,8 % → 0.
+Briefing (homme dans le moniteur) : la cassure à x = 296 est dans l'image de la Mega Drive (les 3 dernières colonnes de
+tuiles ne se raccordent pas). Retouchée à la demande de l'utilisateur dans `build.py` (`ROM_PATCHES`) : rebord du pupitre
+prolongé à la bonne hauteur, montant coupé effacé. Les 5 autres images de ce type n'ont pas ce défaut.
+
+**Titre qui défile** : sur Mega Drive il avance de 2 pixels à chaque trame, le portage n'en tenait que 20 à 30 par seconde.
+- **Plus d'image recopiée** (`gpu2dl5.s`, overlay L5, `disp_mode` 3) : l'Object Processor lit les deux plans directement
+  dans leurs calques, un objet par ligne et par plan, trouvé par un arbre de branches sur VC ; puis les sprites, puis des
+  bandes qui cachent les bords. Utilisé quand le défilement est par ligne (`hsm` = 3, 320 colonnes, une seule priorité).
+- **68000 allégé** : adresse et code VDP d'un coup, DMA par longs, palette par table (`md2rgbw`), boucles du titre
+  réécrites (`title_flat`, `title_floor`), sprites reconvertis seulement s'ils changent, instruments FM (`zs_fmpatch`).
+- **Mesuré** (jagrun) : 180 trames affichées sur 180 ; 171 à 179 pas de jeu sur 180 en NTSC, 176 à 180 en PAL. Les pas
+  perdus tombent quand 2 ou 3 notes commencent ensemble (pilote son).
+
+**Contrôle** : `tools/check2d.py` (nouveau) compare au pixel près les écrans fixes et le titre à un VDP Mega Drive en
+Python, sous jagrun. Vérifié : il signale l'ancien défaut quand on le remet.
+DIAG : sur le titre, la bordure garde la couleur du jeu (la couleur d'étape se verrait à travers les plans).
+
+## 2026-12-29 — ennemis au loin, petite carte, tramage, timbre FM
+
+**Ennemis visibles de plus loin** : le jeu arrêtait ses rayons à 5, 12 ou 16 cases selon l'obscurité du niveau ; c'est
+maintenant 12, 16 ou 24 (`r3d_begin` : `ray_far`, `spr_far`), et les ennemis se voient aussi loin que les murs. Leur
+position et leur taille sont calculées 16 fois plus finement (`spr_xz`), et la liste passe de 20 à 40 objets
+(`spr_items`). Les niveaux sombres sont donc plus lisibles que sur Mega Drive.
+
+**Petite carte** (touche 1) : le radar 80 × 80 du tableau de bord d'origine, repris des tuiles et des sprites du jeu,
+affiché à droite (`hud.s` `hud_map`, `hud_mapkey`). Aucun coût mesuré : 48 vues en 240 trames avec ou sans.
+
+**Tramage des images 2D** : un damier de deux couleurs devient leur moyenne, seulement s'il s'étend sur au moins deux
+blocs de 2 × 2 (`gpu2dl6.s`, overlay L6). L1 n'avait plus de place : il liste les cellules à dessiner, L6 les dessine. Les couleurs
+moyennes prennent les entrées 64 à 252 de la CLUT. Le portrait en jeu passe par `hud_mix`. Ne sont pas mélangés : les
+textures 3D, les cellules de priorité minoritaire (6 pixels de l'écran de fin de zone), les cellules retournées du portrait.
+
+**Musique moins métallique** : le DSP simplifiait la FM ; il calcule maintenant les 4 opérateurs, les 8 algorithmes, la
+réinjection et une enveloppe par opérateur (`dsp.s`, tables `dsptab.py`), puis un léger filtre passe-bas (environ 5 kHz).
+- **Défaut trouvé** : la première descente de l'enveloppe dépassait son palier, jusqu'à 39 dB trop bas.
+- **Écart avec la Mega Drive** (musique du titre, `wavcmp.py`) : 15,3 dB → 5,2 dB. Bandes à 3 dB près.
+- **Charge du DSP** : 46 % au titre, 59 % avec les 24 opérateurs. En jeu, au moins 63 échantillons d'avance ; aucun écrêtage.
+- L'interpolation du sinus a été essayée puis retirée : presque aucun gain, pour 17 points de charge en plus.
+
+**Contrôles** : `check2d.py` connaît le mélange des couleurs, `weapcheck.py` vérifie la carte et le portrait, `wavcmp.py`
+donne l'écart de timbre.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
-1. Envoyer les deux ROM datées et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
+1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
    l'écran titre).
 2. Rendu 2D par calques : fait (sprites, parcours des tuiles, retour 2D après la 3D vérifié
    sur la carte et le moniteur). Ajuster selon les valeurs F des testeurs ; L2 attend

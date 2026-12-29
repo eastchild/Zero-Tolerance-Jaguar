@@ -39,19 +39,35 @@ HOOKS = {
     0x00CCF2: "r3d_face",           # $CCB6 wall segment, after clipping: record, skip drawing
     0x00D60A: "r3d_face_see",       # $D5CE see-through segment (grids, windows): same
     0x007F92: "r3d_skip",           # background fill of empty columns: not needed
+    0x00BFA2: "ray_xpyp",           # rays through the map, one per quadrant (raywalk.s): same result, faster
+    0x00C19E: "ray_xpym",
+    0x00C39A: "ray_xmym",
+    0x00C596: "ray_xmyp",
+    0x00BB00: "ray_view2",
+    0x00BB28: "ray_view1",
+    0x009226: "ray_spec",           # special cell: its routine
     0x00EDA0: "r3d_sprite",         # object sprite (scaled columns, z-tested): record it
 }
+
+if os.environ.get("ZT_ORIGRAYS"):   # reference of tools/viewcheck.py
+    HOOKS = {a: h for a, h in HOOKS.items() if not h.startswith(("ray_x", "ray_view"))}
 
 # Lines inserted before an instruction (labels stay in front): {MD address: [lines]}
 PRE = {
     0x00C9A8: ["move.w\td0,r3d_c1x", "move.w\td1,r3d_c1y"],     # face corner 1 (world, 8.8)
     0x00CA04: ["move.w\td0,r3d_c2x", "move.w\td1,r3d_c2y"],     # face corner 2
     0x00B9D2: ["jsr\tr3d_begin"],                                # view start (camera set)
+    0x0113A2: ["jsr\tray_seen"],                                 # object recorded (raywalk.s)
     0x00B9D0: ["jsr\tr3d_end"],                                  # view done (rts of $B9A6)
     0x001442: ["jsr\tr3d_pace"],                                 # game loop: fixed rate
     # the fades around the game loop: no new view for more than r3d_alive VBlanks, the 3D stays (else
     # the original's dashboard shows in 2D)
     **{a: ["jsr\tr3d_enter"] for a in (0x0013F6, 0x001964)},     # first view (new level, next commando)
+    # walking sway of the weapon and the view: from a speed of 4, not $28 (nearly the top speed: 2 s
+    # after the key is pressed). The branch after the comparison takes this one's result
+    0x00EC38: ["cmpi.w\t#4,d0"],
+    # ends of the long parts with the interrupts masked (REPLACE below)
+    **{a: ["jsr\tvbl_unmask"] for a in (0x0007F4, 0x0015E4, 0x00D7AE, 0x00D7B4)},
     0x001A44: ["st\tr3d_hold"],                                  # end of a zone: fade out
     0x001A48: ["sf\tr3d_hold", "clr.w\tr3d_alive"],              # black: 2D from now on
     # its three waits for a VBlank before it sets the scroll values: not needed in the 3D view
@@ -71,6 +87,29 @@ REPLACE = {
     0x0C5C5C: ["move.l\t(a0)+,(a1)+"],
     0x0C5C62: ["clr.l\t(a1)+"],
     0x0C5C66: ["cmpa.l\t#z80ram+$2000,a1"],
+    # interrupts masked for long (DMA queue, background rows, sound command): the display's part of the
+    # VBlank must still run, only the game's waits (main.s vbl_isr)
+    **{a: ["st\tgm_mask"] for a in (0x0007AE, 0x001528, 0x00D796)},
+    # pad read ($80C): 8 changes of TH and 9 reads through the HAL to tell a 6-button pad, always the same
+    # answer here: the 3-button byte (md_pad), and 0 for the other buttons. No need of the Z80 bus
+    0x00080C: ["lea\t-$7FD2(a6),a0", "move.w\t(a0),-$7FCE(a6)", "move.b\tmd_pad+1,(a0)+", "clr.b\t(a0)", "rts"],
+    # view: longer rays, enemies shown as far as the walls (r3d.s r3d_begin); position and size of enemies
+    # and items 16 times finer (r3d.s spr_xz)
+    0x00BA60: ["move.w\tray_far,d0"],
+    # items in view: 40 at most, not 20 (longer rays)
+    0x00B9EE: ["move.l\t#spr_items,-$6E96(a6)"], 0x011328: ["lea\tspr_items,a3"],
+    0x01133C: ["cmpa.l\t#spr_items+(40*10),a3"],
+    **{a: ["cmpa.l\t#spr_items,a3"] for a in (0x013328, 0x013344, 0x01339A)},
+    0x0132D6: ["cmp.w\tspr_far,d0"],
+    0x0132EE: ["jsr\tspr_xz"], 0x011386: ["jsr\tspr_xz"],
+    **{a: [";"] for a in (0x0132F8, 0x0132FA, 0x0132FC, 0x013300, 0x013306, 0x013308, 0x011390, 0x011392, 0x011396, 0x01139C)},
+    0x01330A: ["cmpi.w\t#$12C0,d5"], 0x013310: ["move.w\t#$12C0,d5"],
+    # title screen, too slow for one frame per VBlank: its 3 x 8 colour writes, and the two loops of its
+    # scroll table (vdp.s vdp_cram8, title_flat, title_floor)
+    **{a + i: ["jsr\tvdp_cram8"] if i == 0 else [";"] for a in (0x01D164, 0x01D178, 0x01D18C) for i in range(0, 16, 2)},
+    0x01D260: ["jsr\ttitle_flat"], 0x01D262: [";"],
+    0x01D29E: ["jsr\ttitle_floor"],
+    **{a: [";"] for a in (0x01D2A0, 0x01D2A2, 0x01D2A4, 0x01D2A6, 0x01D2AA, 0x01D2AC, 0x01D2AE, 0x01D2B0, 0x01D2B4, 0x01D2B6)},
 }
 
 # Long immediates: force "keep as is" / "relocate as data address"

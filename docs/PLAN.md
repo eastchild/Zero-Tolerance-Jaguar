@@ -197,7 +197,7 @@ Zero-Tolerance-Jaguar/
 ├── hal/                     # boot, VBlank, VDP émulé, manette, Z80 simulé (68000)
 ├── gpu/                     # raycaster, rendu VDP (GPU)
 ├── dsp/                     # son
-└── output/                  # ROM livrées, nom daté (build.py --release)
+└── output/                  # ROM livrées (build.py --release)
 ```
 
 Aucune donnée du jeu n'est versionnée : le build relit la ROM d'origine.

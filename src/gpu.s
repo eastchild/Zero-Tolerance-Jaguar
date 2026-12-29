@@ -11,7 +11,7 @@
 ; Overlays: the program is a resident part (this file up to g2_res_end: commands, frame setup,
 ; draw_tile, draw_sprites, all the data) and three blocks assembled at OVL_BASE, copied there from
 ; the program image in DRAM (P_GIMG) by ovl_run when needed: T the tile renderer (gpu2d_t.s), L1
-; the layers' update (gpu2dl1.s), L2 the composition (gpu2dl2.s). The 68000 loads only the
+; the layers' update (gpu2dl1.s, gpu2dl6.s), L2 the composition (gpu2dl2.s). The 68000 loads only the
 ; resident part (its size in longs at $F0300C).
 
 	.gpu
@@ -59,7 +59,11 @@ P_DIRTY	equ	23			; vram_dirty: one byte per tile, set by the 68000 when it
 					; writes the tile (data first, then the mark)
 P_SAT	equ	24			; sprite attribute table (absolute)
 P_GIMG	equ	25			; this program's image in DRAM (overlays)
-P_N	equ	26			; longs copied to local RAM (g2_par) at the start of a frame
+P_HSC	equ	26			; scroll per line: copy of the hscroll table (gpu2dl4.s)
+P_XO	equ	27			; XPOS of column 0, VC of line 0, object after the 2D ones
+P_VY	equ	28			; (gpu2dl5.s)
+P_OEND	equ	29
+P_N	equ	30			; longs copied to local RAM (g2_par) at the start of a frame
 
 FB2D_W_G equ	320			; frame pitch
 
@@ -68,6 +72,8 @@ OV_L1	equ	1
 OV_L2	equ	2
 OV_L3	equ	3
 OV_L4	equ	4
+OV_L5	equ	5
+OV_L6	equ	6
 	.include "gpu2dl.inc"
 
 	.if	ZT_REFTILE|ZT_NOLAYERS		; tile renderer test: no layers (local RAM); or a
@@ -387,9 +393,15 @@ ovl_run:
 	load	(r1),r4				; longs
 	load	(r15+P_GIMG),r1
 	add	r2,r1
-.ol:	load	(r1),r2
-	addqt	#4,r1
+	shrq	#1,r4
+	movei	#G_HIDATA,r5
+.ol:	loadp	(r1),r2
+	addqt	#8,r1
+	or	r2,r2				; loaded: its high long is in G_HIDATA
+	load	(r5),r0
 	subq	#1,r4
+	store	r0,(r3)
+	addqt	#4,r3
 	store	r2,(r3)
 	jr	ne,.ol
 	addqt	#4,r3
@@ -779,6 +791,8 @@ g2_ovt:		dc.l	OVT_OFF,(ovt_end-ovt)/4		; T: offset in the image, longs
 		dc.l	OVL2_OFF,(ovl2_end-ovl2)/4	; L2
 		dc.l	OVL3_OFF,(ovl3_end-ovl3)/4	; L3
 		dc.l	OVL4_OFF,(ovl4_end-ovl4)/4	; L4
+		dc.l	OVL5_OFF,(ovl5_end-ovl5)/4	; L5
+		dc.l	OVL6_OFF,(ovl6_end-ovl6)/4	; L6
 	.if	G2_LAYERS
 g2_chg:		ds.l	64			; blocks written since the last frame (g2_check)
 g2_excl:	ds.l	8			; name tables, hscroll, sprites: [start, end) x 4
@@ -792,6 +806,7 @@ g2_phase:	dc.l	1			; control run (ZT_REFREF): 1 = first render of the line
 g2_frm:		dc.l	0			; frames drawn since the program was loaded
 	.endif
 	.long
+	.phrase					; (ovl_run copies phrases)
 g2_res_end:
 OVL_BASE	equ	g2_res_end
 
@@ -801,7 +816,7 @@ OVT_OFF		equ	g2_res_end-gpu_start
 	.org	OVL_BASE
 ovt:
 	.include "gpu2d_t.s"
-	.long
+	.phrase
 ovt_end:
 	.if	ovt_end>G_HLV
 	.error	"overlay T too big"
@@ -811,7 +826,7 @@ OVL1_OFF	equ	OVT_OFF+(ovt_end-ovt)
 	.org	OVL_BASE
 ovl1:
 	.include "gpu2dl1.s"
-	.long
+	.phrase
 ovl1_end:
 	.if	ovl1_end>G_HLV
 	.error	"overlay L1 too big"
@@ -820,7 +835,7 @@ OVL2_OFF	equ	OVL1_OFF+(ovl1_end-ovl1)
 	.org	OVL_BASE
 ovl2:
 	.include "gpu2dl2.s"
-	.long
+	.phrase
 ovl2_end:
 	.if	ovl2_end>G_HLV
 	.error	"overlay L2 too big"
@@ -829,7 +844,7 @@ OVL3_OFF	equ	OVL2_OFF+(ovl2_end-ovl2)
 	.org	OVL_BASE
 ovl3:
 	.include "gpu2dl3.s"
-	.long
+	.phrase
 ovl3_end:
 	.if	ovl3_end>G_HLV
 	.error	"overlay L3 too big"
@@ -838,10 +853,28 @@ OVL4_OFF	equ	OVL3_OFF+(ovl3_end-ovl3)
 	.org	OVL_BASE
 ovl4:
 	.include "gpu2dl4.s"
-	.long
+	.phrase
 ovl4_end:
 	.if	ovl4_end>G_HLV
 	.error	"overlay L4 too big"
+	.endif
+OVL5_OFF	equ	OVL4_OFF+(ovl4_end-ovl4)
+	.org	OVL_BASE
+ovl5:
+	.include "gpu2dl5.s"
+	.phrase
+ovl5_end:
+	.if	ovl5_end>G_HLV
+	.error	"overlay L5 too big"
+	.endif
+OVL6_OFF	equ	OVL5_OFF+(ovl5_end-ovl5)
+	.org	OVL_BASE
+ovl6:
+	.include "gpu2dl6.s"
+	.phrase
+ovl6_end:
+	.if	ovl6_end>G_HLV
+	.error	"overlay L6 too big"
 	.endif
 	.else
 ovl1:
@@ -852,7 +885,13 @@ ovl3:
 ovl3_end:
 ovl4:
 ovl4_end:
+ovl5:
+ovl5_end:
+ovl6:
+ovl6_end:
 OVL2_OFF	equ	OVL1_OFF
 OVL3_OFF	equ	OVL1_OFF
 OVL4_OFF	equ	OVL1_OFF
+OVL5_OFF	equ	OVL1_OFF
+OVL6_OFF	equ	OVL1_OFF
 	.endif

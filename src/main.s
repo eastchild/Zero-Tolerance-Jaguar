@@ -77,9 +77,9 @@ boot:
 	bsr	gpu_set_olp
 	move.w	#$6C7,VMODE			; RGB16, CSYNC, BGEN, pixel width 4, video on
 	.if	ZT_DIAG
-	bsr	diag_init
+	jsr	diag_init
 	moveq	#1,d0				; stage 1 (red): video on
-	bsr	diag_stage
+	jsr	diag_stage
 	.endif
 	.if	ZT_TEST				; test build: 2D line comparison counters (gpu.s)
 	moveq	#0,d0
@@ -127,11 +127,17 @@ video_init:
 	move.w	d6,d5
 	sub.w	d4,d5				; a_vdb
 	add.w	d4,d6				; a_vde
-	move.w	d5,a_vdb
-	move.w	d6,a_vde
 	move.w	d5,VDB
 	move.w	#$FFFF,VDE			; the OP must run on every line (hardware bug)
-	move.w	d6,d0
+	; what the list shows, and the interrupt right after it: more time to refresh the list (an
+	; interrupt delayed too much shows the next picture shifted down)
+	move.w	d5,d0
+	add.w	d6,d0
+	lsr.w	#1,d0
+	subi.w	#FB2D_H,d0			; (the higher of the two modes; a pixel = two half-lines)
+	move.w	d0,a_vdb
+	addi.w	#2*FB2D_H,d0
+	move.w	d0,a_vde
 	ori.w	#1,d0
 	move.w	d0,VI
 	moveq	#0,d0
@@ -145,6 +151,8 @@ video_init:
 ;   +32 stop
 OBJ_BMP	equ	OP_LIST+16
 OBJ_STOP equ	OP_LIST+32
+OPL_SPR	equ	$1000			; list built by the GPU (gpu2dl5.s, same names)
+OPL_SHD	equ	$1800
 
 op_build:
 	lea	OP_LIST,a0
@@ -183,7 +191,8 @@ op_build:
 ; Rewrite the bitmap object (the OP modifies phrase 0 while displaying it), and in 3D mode the
 ; HUD objects after it (hud.s). Uses disp_mode: 0 = 2D (8 bpp, 320x224), 1 = 3D (16 bpp, 320x200),
 ; 2 = nothing (background colour) until the first 2D frame after the 3D: the frame shown last
-; is in the memory the 2D layers are drawn into (gpu2dl.s).
+; is in the memory the 2D layers are drawn into (gpu2dl.s), 3 = 2D, the object list at fb_shown
+; (gpu2dl5.s).
 op_refresh:
 	movem.l	d0-d7/a0-a2,-(a7)
 	cmpi.w	#1,disp_mode
@@ -195,9 +204,11 @@ op_refresh:
 	movem.l	(a7)+,d0-d7/a0-a2
 	rts
 .build:	tst.w	disp_mode
-	beq.s	.m2d
+	beq	.m2d
+	cmpi.w	#3,disp_mode
+	beq.s	.list
 	cmpi.w	#2,disp_mode
-	bne.s	.m3d
+	bne	.m3d
 	move.w	#FB2D_H,d4			; nothing shown: the object below the display (YPOS max)
 	moveq	#FB2D_W/8,d5
 	move.l	#O_DEPTH8,a2
@@ -211,6 +222,39 @@ op_refresh:
 	bsr	op_bmp
 	movem.l	(a7)+,d0-d7/a0-a2
 	rts
+.list:	movea.l	fb_shown,a0
+	moveq	#0,d0
+	cmpa.l	op_last,a0			; shown already: its strips and sprites, changed by the OP
+	bne.s	.l0
+	move.l	(a0),d0
+.l0:	move.l	a0,op_last
+	lea	OPL_SPR(a0),a1
+	lea	OPL_SHD(a0),a2
+	bra.s	.lc
+.l1:	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+.lc:	dbf	d0,.l1
+	.if	ZT_DIAG
+	bsr	op_xo
+	moveq	#0,d3
+	move.w	a_vdb,d3
+	move.l	#OBJ_STOP,d1
+	jsr	diag_op
+	.endif
+	move.l	fb_shown,d0			; branch, always taken, to the top of its tree
+	addi.l	#16,d0
+	lsr.l	#3,d0
+	move.l	d0,d1
+	lsr.l	#8,d1
+	ror.l	#8,d0
+	andi.l	#$FF000000,d0
+	ori.l	#($7FF<<3)|(1<<14)|BRANCHOBJ,d0
+	move.l	d1,OBJ_BMP
+	move.l	d0,OBJ_BMP+4
+	movem.l	(a7)+,d0-d7/a0-a2
+	rts
 .m2d:
 	move.w	#FB2D_H,d4
 	moveq	#FB2D_W/8,d5			; phrases per line (8 bpp)
@@ -219,13 +263,8 @@ op_refresh:
 .m3d:	move.w	#FB3D_H,d4
 	moveq	#FB3D_W/4,d5			; 16 bpp
 	move.l	#O_DEPTH16,a2
-.go:	move.w	scr_width,d2
-	lsr.w	#2,d2				; clocks / 4 (pixel width 4)
-	sub.w	#320,d2
-	asr.w	#1,d2				; centre
-	bpl.s	.xok
-	moveq	#0,d2
-.xok:	ext.l	d2
+.go:	bsr	op_xo
+	ext.l	d2
 	moveq	#0,d3				; centre vertically: (vdb+vde)/2 - height (half-lines)
 	move.w	a_vde,d3
 	add.w	a_vdb,d3
@@ -238,7 +277,7 @@ op_refresh:
 	movem.l	d2-d5/a2,-(a7)
 	bsr	hud_op				; -> d1 = first HUD object
 	.if	ZT_DIAG
-	bsr	diag_op				; the measurement line before it
+	jsr	diag_op				; the measurement line before it
 	.endif
 	movem.l	(a7)+,d2-d5/a2
 	move.l	fb_shown,d0
@@ -261,7 +300,7 @@ op_refresh:
 .d2d:
 	.if	ZT_DIAG
 	movem.l	d2-d5/a2,-(a7)
-	bsr	diag_op				; 2D too: F = 2D frames shown per second
+	jsr	diag_op				; 2D too: F = 2D frames shown per second
 	movem.l	(a7)+,d2-d5/a2
 	.endif
 .frame:	move.l	fb_shown,d0
@@ -271,6 +310,15 @@ op_refresh:
 	bsr	op_bmp
 	movem.l	(a7)+,d0-d7/a0-a2
 	rts
+
+; d2.w = XPOS of the picture's column 0 (320 pixels, centred)
+op_xo:	move.w	scr_width,d2
+	lsr.w	#2,d2				; clocks / 4 (pixel width 4)
+	sub.w	#320,d2
+	asr.w	#1,d2
+	bpl.s	.ok
+	moveq	#0,d2
+.ok:	rts
 
 ; 3D mode: the objects (sky, strips, frame, HUD) from their copy into the list; the 2D frame's place
 ; holds a branch to the first one (op_first). Uses d0-d7/a0-a2.
@@ -293,7 +341,7 @@ op_copy:
 	lea	32(a1),a1
 	dbf	d7,.cp
 	.if	ZT_DIAG
-	bra	diag_opc
+	jmp	diag_opc
 	.endif
 	rts
 
@@ -368,23 +416,58 @@ vbl_isr:
 	addq.l	#1,jag_vbl
 	st	vdp_vbs				; (vdp.s vdp_status_r: VBlank flag)
 	tst.b	vbl_in
-	bne	.nest
+	bne.s	.nest
+	tst.b	gm_mask
+	bne.s	.masked
 	st	vbl_in
 	bsr	frame_flip
 	bsr	op_refresh
+	move.w	#C_VIDCLR|C_VIDENA,INT1
+	bra.s	vbl_body
+	; the game masks the interrupts for long (recomp/config.py): only its part waits, for vbl_unmask
+	; (one VBlank, as a pending interrupt); a list refreshed late shows a picture shifted down
+.masked:
+	tst.b	gm_late
+	bne.s	.ref
+	st	gm_late
+	bsr	frame_flip
+	bra.s	.ref
+.nest:	addq.b	#1,vbl_late			; (no flip: frame_start may be using the buffers)
+.ref:	bsr	op_refresh			; before INT2: the GPU and the blitter, stopped until then,
+	move.w	#C_VIDCLR|C_VIDENA,INT1		; would slow it down
+	move.w	#0,INT2
+	move.l	(a7)+,hal_val
+	movem.l	(a7)+,d0-d7/a0-a6
+	rte
+
+; the game unmasks the interrupts: what a VBlank left to do meanwhile. Saves everything.
+vbl_unmask:
+	sf	gm_mask
+	move.w	sr,-(a7)			; with the return address: an interrupt's frame
+	ori.w	#$0700,sr
+	tst.b	gm_late
+	bne.s	.do
+	rte
+.do:	sf	gm_late
+	movem.l	d0-d7/a0-a6,-(a7)
+	move.l	hal_val,-(a7)
+	st	vbl_in
+; the rest of the VBlank: stack = hal_val, registers, interrupt's frame
+vbl_body:
 	.if	ZT_DIAG
 	bsr	diag_vbl
 	.endif
-	move.w	#C_VIDCLR|C_VIDENA,INT1
 	; the rest can outlast the field (3D frame start, sound driver): the next VBlank may interrupt
-	; it, only to refresh the object list (.nest), else that field shows nothing or a shifted picture
+	; it, only to refresh the object list (vbl_isr .nest), else that field shows nothing or a shifted picture
 	move.w	#$2000,sr
 	bsr	pad_read
 	tst.w	gpu_prog			; 2D screens: * + # + Option clears the save (save.s)
 	bne.s	.nsk
 	move.l	jag_pad,d0
 	bsr	save_clrkeys
-.nsk:	bsr	frame_start
+	bra.s	.key
+.nsk:	bsr	hud_mapkey			; 3D: 1 shows the map
+.key:	bsr	frame_start
 	; until INT2 is written the GPU and the blitter stand still. 2D: at once (faster screens). 3D:
 	; after the sound driver, much slower with them on the bus (the game ran at half the speed).
 	; Always before a wait for the GPU: gpu_post (rule 11)
@@ -424,19 +507,13 @@ vbl_isr:
 	move.l	hal_val,-(a7)
 	move.w	#$2000,sr
 	bra	.snd
-.nest:	move.w	#C_VIDCLR|C_VIDENA,INT1
-	move.w	#0,INT2				; first: GPU and blitter are stopped until it is written,
-	addq.b	#1,vbl_late			; not longer than a field even if the sound driver is
-	bsr	op_refresh			; (no flip: frame_start may be using the buffers)
-	move.l	(a7)+,hal_val
-	movem.l	(a7)+,d0-d7/a0-a6
-	rte
 
 ;---------------------------------------------------------------------------- modules
 	.include "gpuctl.s"
 	.include "hal.s"
 	.include "vdp.s"
 	.include "r3d.s"
+	.include "raywalk.s"
 	.include "hud.s"
 	.include "save.s"
 	.include "snd.s"
@@ -462,6 +539,7 @@ dsp_image:					; the sound synthesizer (dsp.s), loaded at $F1B000
 	.incbin	"../build/dsp.bin"
 	.phrase
 dsp_image_end:
+	.include "../build/gen/dsp_ext.s"	; its tables in main RAM
 op_ones:	dc.l	-1,-1			; r3d_sky_op: 8 pixels 255
 
 	.bss

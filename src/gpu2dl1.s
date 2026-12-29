@@ -1,4 +1,4 @@
-; overlay L1 of gpu.s (OVL_BASE): the layers brought up to date
+; overlay L1 of gpu.s (OVL_BASE): the layers brought up to date: which cells (L6 draws them)
 ;--------------------------------------------------------------------------------------------
 ; Layers up to date (both planes), then the frame. From vdp_render, r15 = parameter block.
 lay_frame:
@@ -48,12 +48,19 @@ lay_plane:
 	nop
 	; ---- new name table or plane size: every cell drawn, nothing valid before
 .full:	store	r1,(r14+L_NT)
+	movei	#CELL_MAX,r9			; (no list)
+	movei	#g2_dn,r10
+	store	r9,(r10)
 	store	r6,(r14+L_SIZE)
 	moveq	#0,r10
 	moveq	#0,r11
 	move	r2,r9				; cache := 0
 	move	r0,r6
 	moveq	#0,r7
+	store	r7,(r14+L_ROWS)
+	store	r7,(r14+L_ROWS+1)
+	store	r7,(r14+L_ROWS+2)
+	store	r7,(r14+L_ROWS+3)
 .fz:	store	r7,(r9)
 	subq	#1,r6
 	jr	ne,.fz
@@ -329,17 +336,24 @@ lay_plane:
 .mk:	movei	#g2_lk,r1
 	load	(r1),r0
 	addqt	#32,r14				; next plane (L_SZ longs)
-	addqt	#16,r14
+	addqt	#32,r14
 	subq	#1,r0
 	store	r0,(r1)
 	movei	#lay_plane,r1
 	jump	ne,(r1)
+	nop
+	movei	#g2_dn,r1			; the cells to draw (L6), if any
+	moveq	#OV_L6,r0
+	load	(r1),r2
+	cmpq	#0,r2
+	jr	ne,.go
 	nop
 	.if	G2_SPRBLT
 	moveq	#OV_L4,r0			; sprite cache (L4), then L2
 	.else
 	moveq	#OV_L2,r0
 	.endif
+.go:
 	movei	#ovl_run,r1
 	jump	t,(r1)
 	nop
@@ -418,7 +432,23 @@ render_cell:
 	jr	eq,.in
 	nop
 	addq	#1,r11
-.in:	moveq	#0,r12				; minority: visible, not of the layer's priority
+.in:	cmpq	#0,r9				; its row is used (L_ROWS)
+	jr	eq,.rk
+	move	r3,r0
+	load	(r14+L_BASE),r13
+	sub	r13,r0
+	shrq	#11,r0
+	move	r0,r13
+	shrq	#5,r13
+	addq	#L_ROWS,r13
+	shlq	#2,r13
+	load	(r14+r13),r12
+	ror	r0,r12
+	neg	r0
+	bset	#0,r12
+	ror	r0,r12
+	store	r12,(r14+r13)
+.rk:	moveq	#0,r12				; minority: visible, not of the layer's priority
 	cmpq	#0,r9
 	jr	eq,.mi
 	nop
@@ -467,7 +497,7 @@ render_cell:
 	jr	ne,.nd				; minority: not in the layer
 	nop
 	cmpq	#0,r9
-	movei	#draw_cell,r0
+	movei	#.mark,r0
 	jump	ne,(r0)
 	nop
 .nd:	btst	#17,r8				; not drawn: zeros, unless already there (drawn and,
@@ -493,99 +523,19 @@ render_cell:
 	add	r4,r9
 	jump	t,(r28)
 	nop
-; draw_cell: the 8 rows of entry r7 (tile, palette, flips) at r3, pitch r4. Constants r16-r18.
-; Uses r0, r8, r9, r12, r13, r23, r26, r27, r29-r31. Return (r28).
-draw_cell:
-	move	r7,r9				; source: VRAM + tile * 32 (+ 28, step -4 when vflipped)
-	movei	#$7FF,r0
-	and	r0,r9
-	shlq	#5,r9
-	movei	#VRAM_G,r0
-	add	r0,r9
-	moveq	#4,r12
-	btst	#12,r7
-	jr	eq,.vf
-	nop
-	addq	#28,r9
-	moveq	#0,r12
-	subq	#4,r12
-.vf:	move	r7,r13				; palette p: r13 = -(p & 1), r26 = -(p >> 1 & 1)
-	shrq	#13,r13
-	move	r13,r26
-	moveq	#1,r0
-	and	r0,r13
-	shrq	#1,r26
-	and	r0,r26
-	neg	r13
-	neg	r26
-	move	r3,r23				; destination
-	moveq	#8,r27				; rows
-	movei	#.row,r8
-.row:	load	(r9),r29			; 8 pixels, 4 bpp
-	add	r12,r9
-	btst	#11,r7
-	jr	eq,.nh
-	nop
-	rorq	#16,r29				; hflip: the nibbles in reverse order
-	move	r29,r0
-	and	r16,r0
-	shlq	#8,r0
-	shrq	#8,r29
-	and	r16,r29
-	or	r0,r29
-	move	r29,r0
-	and	r17,r0
-	shlq	#4,r0
-	shrq	#4,r29
-	and	r17,r29
-	or	r0,r29
-.nh:	move	r29,r30				; nibbles -> bytes: A (r29) from the high half, B (r30)
-	shrq	#16,r29
-	shlq	#16,r30
-	move	r29,r0
-	shrq	#16,r30
-	shlq	#8,r0
-	move	r30,r31
-	or	r0,r29
-	shlq	#8,r31
-	and	r16,r29
-	or	r31,r30
-	move	r29,r0
-	and	r16,r30
-	shlq	#4,r0
-	move	r30,r31
-	or	r0,r29
-	shlq	#4,r31
-	and	r17,r29
-	or	r31,r30
-	and	r17,r30
-	; palette where opaque: (x + $0F0F0F0F) & $10101010 = $10 per opaque pixel, then p * $10 =
-	; (t & r13) | (t << 1 & r26)
-	move	r29,r0
-	add	r17,r0
-	and	r18,r0
-	move	r0,r31
-	shlq	#1,r31
-	and	r13,r0
-	and	r26,r31
-	or	r0,r29
-	or	r31,r29
-	move	r30,r0
-	add	r17,r0
-	and	r18,r0
-	move	r0,r31
-	shlq	#1,r31
-	and	r13,r0
-	and	r26,r31
-	or	r0,r30
-	or	r31,r30
-	store	r29,(r23)
-	addqt	#4,r23
-	store	r30,(r23)
-	subqt	#4,r23
-	subq	#1,r27
-	jump	ne,(r8)
-	add	r4,r23
+.mark:	movei	#g2_dn,r12			; drawn by L6: listed (layer, cache addresses)
+	movei	#CELL_MAX,r0
+	load	(r12),r13
+	cmp	r0,r13
+	jump	eq,(r28)			; full: L6 draws every cell
+	move	r13,r0
+	shlq	#3,r0
+	movei	#CELL_LIST,r29
+	add	r0,r29
+	addq	#1,r13
+	store	r3,(r29)
+	addqt	#4,r29
+	store	r2,(r29)
+	store	r13,(r12)
 	jump	t,(r28)
 	nop
-

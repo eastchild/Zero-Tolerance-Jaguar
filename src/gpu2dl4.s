@@ -5,6 +5,13 @@
 ; From L1, r15 = parameter block.
 lay_scache:
 	load	(r15+P_NSPR),r10		; (first: tools/ovlprof.py tells L4 by it)
+	load	(r15+P_HSM),r0			; scroll per line: the copy made with the frame's start (the
+	load	(r15+P_HSC),r2			; game writes the next one meanwhile)
+	cmpq	#3,r0
+	jr	ne,.nh
+	nop
+	store	r2,(r15+P_HS)
+.nh:
 	movei	#$00FF00FF,r16			; spr_cell's constants
 	movei	#$0F0F0F0F,r17
 	movei	#$10101010,r18

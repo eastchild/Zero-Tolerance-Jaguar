@@ -20,15 +20,18 @@ OP_LIST		equ	$0F0000		; object list (32-byte aligned, 64 bytes)
 OP_STOP0	equ	$0F0040		; boot stop object
 OP_SHAD		equ	$000800		; 3D mode: the objects are built this much further, then copied
 					; every VBlank ($0F0880-; the OP changes them while displaying)
+OP_CUT		equ	$0F0078		; 3D mode: branch over the weapon below the view (just before OP_HUD)
 OP_HUD		equ	$0F0080		; 3D mode: HUD objects, 32 bytes each (hud.s, HUD_NP <= 8)
 HUD_SET0	equ	$0F1000		; HUD panels (8 bpp), two sets (hud.s HUD_SETSZ each)
-HUD_SET1	equ	$0F6600		; >= HUD_SET0 + HUD_SETSZ (set 1 ends below DIAG_BUF)
+HUD_SET1	equ	$0F7200		; >= HUD_SET0 + HUD_SETSZ (set 1 ends below DIAG_BUF)
 OP_SKY		equ	$0F01A0		; 3D mode: sky (scaled, 32-byte aligned), black strips left and
 OP_MSKL		equ	$0F01C0		; right of the view, frame; copied together (main.s op_copy)
 OP_MSKR		equ	$0F01D0
 OP_FRM		equ	$0F01E0
+G2_HSC		equ	$0F0C00		; 2D: hscroll table of the frame being drawn (896 bytes, vdp.s
+					; vdp_prepare)
 OP_PERF		equ	$0F0180		; diagnostic build: the measurement line (scaled bitmap)
-DIAG_BUF	equ	$0FC000		; diagnostic build: its pixels (8 bpp, DIAG_W x 8)
+DIAG_BUF	equ	$0FE000		; diagnostic build: its pixels (8 bpp, DIAG_W x 8)
 
 ; 2D (VDP) frame: 320x224, 8 bpp through the CLUT
 FB2D_W		equ	320
@@ -37,7 +40,7 @@ FB2D_SIZE	equ	FB2D_W*FB2D_H
 FB2D_0		equ	$100000
 FB2D_1		equ	FB2D_0+FB2D_SIZE
 
-; 3D frames: 320x200, 16 bpp (later)
+; 3D frames: 320x200, 16 bpp
 FB3D_W		equ	320
 FB3D_H		equ	200
 FB3D_SIZE	equ	FB3D_W*FB3D_H*2
@@ -68,7 +71,7 @@ CART_TEXF	equ	$8FF800		; its zero flags (strip * 8): bit x & 31 of long x >> 5 =
 					; pixel column x of the strip has a texel 0
 ; object sprites smoothed x2 (r3d.s spr_get), slots of 2 KB: above the 2D layers (LAYER_B ends
 ; there), free in 3D mode (test builds put G2T_ZONE here: no sprites in them)
-SNDLOG		equ	$069000		; ZT_SNDLOG: YM / PSG writes (VBlank, write), 8 bytes each,
+SNDLOG		equ	$070000		; ZT_SNDLOG: YM / PSG writes (VBlank, write), 8 bytes each,
 SNDLOG_N	equ	7680		; below TEX_BASE (the program and its bss must end before)
 SPR_NSLOT	equ	64
 SPR_CACHE	equ	$1C0000		; to $1E0000
@@ -79,6 +82,12 @@ SKY_W		equ	1024		; columns of a turn, rows
 SKY_H		equ	128
 SKY_BPR		equ	(1024+272)/2	; bytes per row (its first 272 columns again at the end)
 SKY_ROWS	equ	200		; with the empty rows under it (ends below VRAM)
+
+; 2D: colours mixed in place of the checkerboards (gpu2dl6.s): their CLUT number by palette line * 256
+; + colour * 16 + colour (0: none yet); how many, then for each its two colours * 2 (gpuctl.s und_clut)
+UND_TAB		equ	$0FF000
+UND_LIST	equ	$0FF400
+UND_MAX		equ	189			; CLUT 64-252 (diag.s, r3d_sky_op use the next ones)
 
 ; GPU command words (same addresses in every GPU program: gpu.s and gpu3d.s), longs in GPU local
 ; RAM (the 68000 accesses them with move.l only)

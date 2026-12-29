@@ -25,7 +25,9 @@ BASE = 0x58F78
 SIZE = 0x188C
 LOOP = 0x08F7
 STUBS = {0x02B7, 0x0302, 0x0310}            # DAC streaming: done by the DSP
-REPL = {0x13F1: ["jsr\tsnd_dac_start"],     # CALL $0310 (first DAC buffer): the DSP starts
+REPL = {0x14EE: ["jsr\tzs_fmpatch"],       # CALL $15D2 (an instrument's 30 registers to the YM2612): by hand,
+                                            # two thirds of the time of a note (snd.s)
+        0x13F1: ["jsr\tsnd_dac_start"],     # CALL $0310 (first DAC buffer): the DSP starts
         # BIT 0,(IX) with IX = $1B20: the 68000 asks the Z80 to stop reading the ROM (the MD bus
         # is shared). Here the driver runs inside the VBlank, the game could never clear it:
         # read as 0 (Z set)

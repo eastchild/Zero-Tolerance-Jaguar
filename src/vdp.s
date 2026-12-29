@@ -21,6 +21,11 @@ vdp_init:
 	moveq	#0,d1
 .sk:	move.l	d1,(a0)+
 	dbf	d0,.sk
+	lea	spr_raw,a0			; no sprite converted (vdp_sprites)
+	move.w	#2*80-1,d0
+	moveq	#-1,d1
+.sr:	move.l	d1,(a0)+
+	dbf	d0,.sr
 	move.b	#1,vram_gen
 	move.b	#2,vdp_regs+15
 	move.w	#2,vdp_inc
@@ -34,7 +39,7 @@ hal_vdpd_w:
 	move.w	sr,-(a7)
 	ori.w	#$0700,sr
 	tst.w	vdp_fastw
-	beq.s	.slow
+	ble.s	.slow
 	btst	#0,vdp_wptr+3
 	bne.s	.slow
 	movem.l	d0/a0,-(a7)
@@ -60,9 +65,9 @@ hal_vdpd_l:
 	move.w	sr,-(a7)
 	ori.w	#$0700,sr
 	tst.w	vdp_fastw
-	beq.s	.slow
+	beq	.slow
 	btst	#0,vdp_wptr+3
-	bne.s	.slow
+	bne	.slow
 	movem.l	d0-d1/a0,-(a7)
 	move.w	vdp_inc,d0
 	movea.l	vdp_wptr,a0
@@ -90,6 +95,83 @@ hal_vdpd_l:
 	move.w	(a7)+,sr
 	rts
 
+; title screen (recomp/config.py REPLACE), at every frame: 8 "move.l (a0)+,(a4)" to CRAM. As
+; hal_vdpd_l, but a0 advanced.
+vdp_cram8:
+	move.w	sr,-(a7)
+	ori.w	#$0700,sr
+	movem.l	d0-d2/a1-a2,-(a7)
+	move.w	vdp_addr,d1
+	andi.w	#$7E,d1
+	moveq	#$0F,d0
+	and.w	vdp_code,d0
+	cmpi.w	#3,d0				; not CRAM, step 2, 16 colours before its end: one by one
+	bne.s	.gen
+	cmpi.w	#2,vdp_inc
+	bne.s	.gen
+	cmpi.w	#$60,d1
+	bhi.s	.gen
+	lea	cram,a1
+	adda.w	d1,a1
+	lea	md2rgbw,a2
+	move.l	#$0EEE0EEE,d2
+	moveq	#8-1,d1
+.lp:	move.l	(a0)+,d0
+	and.l	d2,d0
+	cmp.l	(a1)+,d0
+	beq.s	.eq
+	move.l	d0,-4(a1)
+	move.w	(a2,d0.w),clut_cur-cram-2(a1)
+	swap	d0
+	move.w	(a2,d0.w),clut_cur-cram-4(a1)
+	st	cram_chg			; (as in vdp_data_w1)
+.eq:	dbf	d1,.lp
+	addi.w	#32,vdp_addr
+	bra.s	.end
+.gen:	moveq	#8-1,d1
+.gl:	move.l	(a0)+,hal_val
+	bsr	hal_vdpd_l
+	dbf	d1,.gl
+.end:	movem.l	(a7)+,d0-d2/a1-a2
+	move.w	(a7)+,sr
+	rts
+
+; the same screen's scroll table at a0: 208 words d0 (the title), then for 120 lines the light on the
+; floor: d2 -= d0, d3 -= d4, words (d2 >> 4) & ~1 and (d3 >> 4) | 1. The original's registers after
+; them are not used.
+title_flat:
+	move.w	d0,d1
+	swap	d1
+	move.w	d0,d1
+	moveq	#208/8-1,d7
+.lp:	move.l	d1,(a0)+
+	move.l	d1,(a0)+
+	move.l	d1,(a0)+
+	move.l	d1,(a0)+
+	dbf	d7,.lp
+	rts
+title_floor:
+	moveq	#12,d7				; x 4096: the integer part in the high word
+	asl.l	d7,d0
+	asl.l	d7,d4
+	asl.l	d7,d2
+	asl.l	d7,d3
+	move.l	#$FFFEFFFE,d6
+	moveq	#120/4-1,d7
+.lp:	.rept	4
+	sub.l	d0,d2
+	sub.l	d4,d3
+	move.l	d3,d5
+	swap	d5
+	move.l	d2,d1
+	move.w	d5,d1
+	and.l	d6,d1
+	addq.l	#1,d1
+	move.l	d1,(a0)+
+	.endr
+	dbf	d7,.lp
+	rts
+
 hal_vdpc_w:
 	move.w	sr,-(a7)
 	ori.w	#$0700,sr
@@ -104,11 +186,57 @@ hal_vdpc_l:
 	move.w	sr,-(a7)
 	ori.w	#$0700,sr
 	movem.l	d0-d2/a0-a1,-(a7)
-	move.w	hal_val,d0
+	move.l	hal_val,d0
+	move.l	d0,d1
+	swap	d1				; first word
+	move.w	d1,d2
+	rol.w	#2,d2
+	andi.w	#3,d2				; CD1-0 (2: a register)
+	tst.w	vdp_pend
+	bne	.two
+	cmpi.w	#2,d2
+	beq.s	.pair
+	move.w	d0,a0				; an address and its code, both words at once
+	andi.w	#$3FFF,d1
+	andi.w	#3,d0
+	ror.w	#2,d0				; A15-14
+	or.w	d0,d1
+	move.w	d1,vdp_addr
+	move.w	a0,d0
+	lsr.w	#2,d0
+	andi.w	#$3C,d0				; CD5-2
+	or.w	d0,d2
+	move.w	d2,vdp_code
+	bsr	vdp_coded
+	bra.s	.done
+.pair:	move.l	d0,d2				; two registers at once (not the step)
+	andi.l	#$C000,d2
+	cmpi.w	#$8000,d2
+	bne.s	.two
+	lea	vdp_regs,a0
+	lsr.w	#8,d1
+	andi.w	#$1F,d1
+	move.w	d0,d2
+	lsr.w	#8,d2
+	andi.w	#$1F,d2
+	cmpi.w	#15,d1
+	beq.s	.two
+	cmpi.w	#15,d2
+	beq.s	.two
+	cmpi.w	#24,d1
+	bcc.s	.two
+	cmpi.w	#24,d2
+	bcc.s	.two
+	move.b	hal_val+1,(a0,d1.w)
+	move.b	d0,(a0,d2.w)
+	clr.w	vdp_code
+	clr.w	vdp_fastw
+	bra.s	.done
+.two:	move.w	hal_val,d0
 	bsr	vdp_ctrl_w
 	move.w	hal_val+2,d0
 	bsr	vdp_ctrl_w
-	movem.l	(a7)+,d0-d2/a0-a1
+.done:	movem.l	(a7)+,d0-d2/a0-a1
 	move.w	(a7)+,sr
 	rts
 
@@ -281,6 +409,7 @@ vdp_ctrl_w:
 	andi.w	#3,d2
 	or.w	d1,d2
 	move.w	d2,vdp_code
+vdp_coded:					; address and code (d2) set
 	btst	#5,d2				; CD5: DMA
 	beq.s	.ret2
 	btst	#4,vdp_regs+1			; M1: DMA enabled
@@ -306,8 +435,8 @@ vdp_data_w1:					; (also used by DMA)
 	cmpi.w	#3,d1
 	beq.s	.cram
 	cmpi.w	#5,d1
-	beq.s	.vsram
-	bra.s	.inc
+	beq	.vsram
+	bra	.inc
 .vram:	lea	VRAM,a1
 	btst	#0,d2
 	beq.s	.even
@@ -327,6 +456,10 @@ vdp_data_w1:					; (also used by DMA)
 	beq.s	.inc
 	move.w	d0,(a1,d2.w)
 	st	cram_chg			; (colour first, then the mark: hud.s hud_clut)
+	lea	md2rgbw,a1
+	move.w	(a1,d0.w),d1
+	lea	clut_cur,a1
+	move.w	d1,(a1,d2.w)
 	bra.s	.inc
 .vsram:	lsr.w	#1,d2
 	cmpi.w	#40,d2
@@ -415,7 +548,7 @@ vdp_dma_68k:
 	moveq	#1,d1
 .h0:	bset	d1,r3d_vblk+1
 	bne.s	.sk
-	bsr.s	.mark
+	bsr	.mark
 	lea	(a1,d0.l),a2
 	move.w	d4,d1
 	lsr.w	#2,d1
@@ -434,6 +567,28 @@ vdp_dma_68k:
 	move.w	d0,vdp_addr
 	bra.s	.done
 .cp:	bsr.s	.mark
+	move.l	d3,d1				; by longs, four at a time, unless it wraps in the 64 KB
+	addq.l	#1,d1
+	move.l	d1,d2
+	add.l	d2,d2
+	add.l	d0,d2				; end
+	cmpi.l	#$10000,d2
+	bhi.s	.cpl
+	adda.l	d0,a1
+	move.w	d2,vdp_addr
+	move.w	d1,d3
+	lsr.l	#3,d1
+	bra.s	.cn
+.c8:	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+.cn:	dbf	d1,.c8
+	andi.w	#7,d3
+	bra.s	.cr
+.c1:	move.w	(a2)+,(a1)+
+.cr:	dbf	d3,.c1
+	bra.s	.done
 .cpl:	move.w	(a2)+,(a1,d0.l)
 	addq.w	#2,d0				; wraps in 64 KB (high word stays 0)
 	dbf	d3,.cpl
@@ -697,28 +852,38 @@ vdp_prepare:
 	addi.l	#VRAM,d0
 	move.l	d0,96(a1)
 	move.l	#gpu_image,100(a1)		; P_GIMG (gpu.s overlays)
+	move.l	#G2_HSC,104(a1)			; P_HSC
+	cmpi.l	#3,36(a1)			; scroll per line: the table copied now, by the blitter (idle:
+	bne.s	.nhs				; no 2D frame is being drawn), the game writes the next one
+	moveq	#0,d0				; meanwhile
+	move.l	d0,A1_PIXEL
+	move.l	d0,A2_PIXEL
+	move.l	d0,A1_CLIP
+	move.l	#G2_HSC,A1_BASE
+	move.l	16(a1),A2_BASE
+	move.l	#PITCH1|PIXEL16|XADDPHR,A1_FLAGS
+	move.l	#PITCH1|PIXEL16|XADDPHR,A2_FLAGS
+	move.l	#(1<<16)|448,B_COUNT
+	move.l	#SRCEN|LFU_REPLACE,B_CMD
+.nhs:
+	bsr	op_xo
+	ext.l	d2
+	move.l	d2,108(a1)			; P_XO
+	moveq	#0,d0
+	move.w	a_vdb,d0
+	move.l	d0,112(a1)			; P_VY
+	.if	ZT_DIAG
+	move.l	#OP_PERF,116(a1)		; P_OEND
+	.else
+	move.l	#OBJ_STOP,116(a1)
+	.endif
 	bsr	vdp_sprites			; -> d0 = count
 	move.l	d0,72(a1)			; P_NSPR
 	; palette snapshot -> clut_next (RGB16)
-	lea	cram,a0
+	lea	clut_cur,a0
 	lea	clut_next,a2
-	lea	md2rgb,a3
-	moveq	#64-1,d1
-.pal:	move.w	(a0)+,d0
-	; 0000 BBB0 GGG0 RRR0 -> 9-bit BBBGGGRRR
-	move.w	d0,d2
-	lsr.w	#1,d2
-	andi.w	#7,d2				; R
-	move.w	d0,d3
-	lsr.w	#2,d3
-	andi.w	#$38,d3				; G
-	or.w	d3,d2
-	move.w	d0,d3
-	lsr.w	#3,d3
-	andi.w	#$1C0,d3			; B
-	or.w	d3,d2
-	add.w	d2,d2
-	move.w	(a3,d2.w),(a2)+
+	moveq	#64/2-1,d1
+.pal:	move.l	(a0)+,(a2)+
 	dbf	d1,.pal
 	move.w	bg_index,d0
 	add.w	d0,d0
@@ -743,12 +908,26 @@ vdp_sprites:
 	lea	VRAM,a2
 	adda.l	d0,a2				; SAT
 	lea	spr_list,a3
+	lea	spr_raw,a1			; the entries they were made from
 	moveq	#0,d6				; count
 	moveq	#0,d5				; current link
 	moveq	#80-1,d4			; at most 80 entries
 .lp:	move.w	d5,d0
 	lsl.w	#3,d0
 	lea	(a2,d0.w),a0
+	move.l	(a0),d0
+	move.l	4(a0),d1
+	moveq	#$7F,d5				; link
+	and.w	d0,d5
+	cmp.l	(a1)+,d0
+	bne.s	.new
+	cmp.l	(a1)+,d1
+	bne.s	.new2
+	lea	32(a3),a3			; same entry: same 8 longs
+	bra	.nx
+.new:	addq.l	#4,a1
+.new2:	move.l	d0,-8(a1)
+	move.l	d1,-4(a1)
 	move.w	(a0),d1
 	andi.l	#$3FF,d1
 	subi.l	#128,d1
@@ -786,9 +965,8 @@ vdp_sprites:
 	move.l	d0,(a3)+			; cells high
 	andi.l	#$7FF,d1
 	move.l	d1,(a3)+			; first tile
-	addq.w	#1,d6
-	move.b	3(a0),d5
-	andi.w	#$7F,d5				; link
+.nx:	addq.w	#1,d6
+	tst.w	d5
 	beq.s	.end
 	dbf	d4,.lp
 .end:	move.l	d6,d0

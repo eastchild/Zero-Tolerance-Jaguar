@@ -7,8 +7,11 @@
 ; main loop); the GPU draws a frame every VBlank it can, with the camera interpolated between
 ; the last two views and the faces of both (no holes at the screen edges while turning).
 ;
-; Face record (32 bytes): x1,y1,x2,y2 (world 8.8; texture u=0 at corner 1), shade (-$6E8E),
-; flags (bit 0 see-through, bits 8-15 -$6E66), spare (4), the texture descriptor's 8 strip
+; Height of the eye: H = -$71E6 (jump > 0, crouch < 0, hits, stairs: -$6E92 taken off). A wall h
+; rows high is drawn h * H / 64 rows lower, as the game does ($D202); the sprites come with it.
+; Face record (32 bytes): x1,y1,x2,y2 (world 8.8; texture u=0 at corner 1), slope (-$6E8E: not 0
+; if its ends are at other heights, stairs), flags (bit 0 see-through, bits 8-15 -$6E66), heights
+; to add to H at corners 1 and 2 (the two signed bytes of the slope), the descriptor's 8 strip
 ; numbers as they were for this view (the game animates some descriptors: blinking lamps; the
 ; GPU must not read them live while the game changes them), turned into texture cache slots.
 ;
@@ -34,11 +37,27 @@ R3D_NSLOT	equ	6			; current, previous, those of the frames drawn / queued
 r3d_begin:
 	clr.w	r3d_nf
 	clr.w	r3d_ns
+	move.l	#ray_sl,ray_sp
 	move.w	A6B-$7214,r3d_camx
 	move.w	A6B-$7212,r3d_camy
 	move.w	A6B-$71FC,r3d_cama
 	move.w	A6B-$7200,r3d_camc
 	move.w	A6B-$71FE,r3d_cams
+	move.w	A6B-$71E6,r3d_camh
+	; how far the rays go (cells each way), by the light of the place: 12, 16, 24 for the game's 5, 12, 16.
+	; (It darkens the walls down to black at 5 cells; here they would pop up.) They also wake the
+	; enemies up. Objects show as far (1.5 times that for $D7C0's distance; the game: 12 cells)
+	move.w	A6B-$714C,d1
+	moveq	#12,d0
+	cmpi.w	#12,d1
+	bcs.s	.far
+	moveq	#16,d0
+	cmpi.w	#16,d1
+	bcs.s	.far
+	moveq	#24,d0
+.far:	move.w	d0,ray_far
+	mulu	#$180,d0
+	move.w	d0,spr_far
 	rts
 
 ; jump target replacing $CD06 (inside $CCB6, after clipping and the early exits)
@@ -51,6 +70,10 @@ r3d_face:
 	addq.w	#1,d5
 	ble.s	.ret
 	move.w	A6B-$7198,A6B-$718A
+	move.w	A6B-$7198,d5			; (a corner: two faces)
+	cmp.w	ray_end,d5
+	ble.s	.ret
+	move.w	d5,ray_end
 .ret:	rts
 
 ; jump target replacing $D60A (see-through faces)
@@ -65,16 +88,58 @@ r3d_face_see:
 r3d_skip:
 	rts
 
-; jump target replacing $EDA0 (object sprite). In the original 128 x 80 view: d1 = left column,
-; d2 = top row, d4 = width (columns), d0 = height (rows), a1 = graphics (16 columns of 32
-; bytes), -$6F6C = depth (wall height units: 16384/distance), -$6F78 = mirrored,
+; position and depth of an object (enemies: $132EE, items: $11386), 16 times finer than the game's: small
+; far away, it kept a few steps of size. d4 = distance ahead, d6 = to the right (world units << 8) ->
+; d5 = depth (wall height * 16), d6 = column * 16 (64 * 16: the middle), d4 = 0 (behind or too near) or 2.
+; The drawing routines are linear: their sizes and offsets are * 16 too (r3d_sprite).
+SPR_ZMAX	equ	600*16
+spr_xz:
+	asr.l	#7,d4				; (1 unit = 1/128 of a cell: 32 cells + a diagonal fit)
+	ble.s	.no
+	lsl.l	#3,d6
+	divs.w	d4,d6
+	bvs.s	.no				; far outside the screen
+	addi.w	#64*16,d6
+	bvs.s	.no
+	move.l	#$80000,d5
+	divu.w	d4,d5
+	bvs.s	.max
+	cmpi.w	#SPR_ZMAX,d5
+	bls.s	.ok
+.max:	move.w	#SPR_ZMAX,d5
+.ok:	moveq	#2,d4
+	rts
+.no:	moveq	#0,d4
+	rts
+
+; jump target replacing $EDA0 (object sprite). In the original 128 x 80 view, * 16 (spr_xz): d1 = left
+; column, d2 = top row (its $28, the middle, is not * 16), d4 = width (columns), d0 = height (rows);
+; a1 = graphics (16 columns of 32 bytes), -$6F6C = depth (* 16), -$6F78 = mirrored,
 ; -$6F6A = shade table ($ED50: none).
-; Record (16 bytes): x, y, w, h, z, flags (bit 0 mirrored, bit 1 shaded), graphics.
+; The original view maps onto ours x 2.5 horizontally (its columns are 2 pixels wide), x 1.25
+; vertically (rows 0-79 -> 50-149).
+; Record (16 bytes): x, y, w, h (pixels of our view), z (* 16), flags (bit 0 mirrored, bit 1 shaded),
+; graphics.
 r3d_sprite:
-	tst.w	d0
+	add.w	d1,d4				; right edge, bottom: the parts of an object join
+	muls	#5,d1
+	asr.l	#5,d1				; x0
+	muls	#5,d4
+	asr.l	#5,d4
+	ble.s	.ret				; off the screen
+	cmpi.w	#320,d1
+	bge.s	.ret
+	sub.w	d1,d4				; w
 	ble.s	.ret
-	tst.w	d4
+	addi.w	#(40*16)-$28,d2
+	add.w	d2,d0
+	muls	#5,d2
+	asr.l	#6,d2				; y0
+	muls	#5,d0
+	asr.l	#6,d0
+	sub.w	d2,d0				; h
 	ble.s	.ret
+	addi.w	#50,d2
 	movem.l	d5/a5,-(a7)
 	move.w	r3d_ns,d5
 	cmpi.w	#R3D_MAXS,d5
@@ -122,7 +187,13 @@ r3d_rec:
 	move.w	r3d_c2y,(a5)+
 	move.w	A6B-$6E8E,(a5)+
 	move.w	d6,(a5)+
-	clr.l	(a5)+
+	move.b	A6B-$6E8E,d5
+	ext.w	d5
+	move.w	d5,(a5)+
+	move.b	A6B-$6E8D,d5
+	ext.w	d5
+	move.w	d5,(a5)+
+	move.w	A6B-$71E6,r3d_camh		; (in the stairs, changed after r3d_begin)
 	move.l	a4,-(a7)
 	movea.l	A6B-$7190,a4			; texture descriptor (Jaguar address): its strips now
 	move.l	(a4)+,(a5)+
@@ -188,7 +259,7 @@ r3d_end:
 	move.w	r3d_camc,(a1)+
 	move.w	r3d_cams,(a1)+
 	move.w	r3d_ns,(a1)+
-	addq.l	#2,a1
+	move.w	r3d_camh,(a1)+
 	tst.w	tex_nz				; a wall with holes in this view? (the sky behind it)
 	beq.s	.nz
 	lea	tex_zero,a0
@@ -271,7 +342,7 @@ r3d_enter:
 	movem.l	d0/a0,-(a7)
 	st	r3d_hold
 	lea	cram,a0
-	moveq	#(64/2)-1,d0
+	moveq	#(2*64/2)-1,d0			; (and clut_cur, just after)
 .c:	clr.l	(a0)+
 	dbf	d0,.c
 	st	cram_chg
@@ -390,6 +461,28 @@ r3d_kick:
 	move.l	d0,(a2)+
 	addq.w	#2,d5
 	dbf	d6,.lc
+	; height of the eye, in 1/16; another floor (stairs: jumps by 128): no way from one to the other
+	move.w	14(a1),d0
+	move.w	14(a0),d1
+	sub.w	d0,d1
+	move.w	d1,d2
+	addi.w	#32,d2
+	cmpi.w	#64,d2
+	sls	d3
+	bls.s	.hi
+	add.w	d1,d0
+	moveq	#0,d1
+.hi:	muls	d7,d1
+	asr.l	#4,d1
+	ext.l	d0
+	lsl.l	#4,d0
+	add.l	d1,d0
+	move.l	d0,r3d_par+(Q3_CAMH*4)
+	move.w	14(a0),d1
+	lsl.w	#4,d1
+	sub.w	d1,d0
+	move.w	d0,r3d_sdh			; what the sprites (drawn for this view) lack
+	move.b	d3,r3d_same
 	; angle (wrap at 512) for the sky
 	move.w	6(a1),d0
 	move.w	6(a0),d1
@@ -434,6 +527,8 @@ r3d_kick:
 	moveq	#0,d0
 	cmpa.l	a0,a1
 	beq.s	.n2
+	tst.b	r3d_same
+	beq.s	.n2
 	move.w	(a1),d0
 .n2:	move.l	d0,r3d_par+(Q3_NF2*4)
 	; palettes and background: built again only if the game changed them
@@ -446,8 +541,20 @@ r3d_kick:
 	dbne	d1,.bk
 	beq.s	.pbok
 .pb:	bsr	r3d_palbg
-.pbok:
-	lea	r3d_par,a0
+	bra.s	.draw
+.pbok:	; the camera has reached the current view and a frame shows it already: not the same picture again
+	; (the GPU and the blitter would only slow the game down)
+	cmpi.w	#256,d7
+	bne.s	.draw
+	move.w	r3d_views,d0
+	move.l	r3d_skyxy,d1
+	cmp.w	r3d_full,d0
+	bne.s	.new
+	cmp.l	r3d_fullsky,d1
+	beq	.done
+.new:	move.w	d0,r3d_full
+	move.l	d1,r3d_fullsky
+.draw:	lea	r3d_par,a0
 	move.l	#TEX_BASE,Q3_TEX*4(a0)
 	move.l	#r3d_cols,Q3_COLS*4(a0)
 	; sprites of the current view, far to near (insertion sort into r3d_gspr)
@@ -461,6 +568,7 @@ r3d_kick:
 	lea	SLOT_SPRS(a1),a1
 	lea	r3d_gspr,a2
 	moveq	#0,d3				; sorted so far
+	move.w	r3d_sdh,d6
 	bra.s	.snext
 .sins:	; insert the sprite at a1 (z = 8(a1)): shift the nearer ones (bigger z) up
 	move.w	d3,d4
@@ -477,7 +585,15 @@ r3d_kick:
 	move.l	-4(a3),12(a3)
 	lea	-16(a3),a3
 	bra.s	.sh
-.put:	move.l	(a1)+,(a3)+
+.put:	move.l	(a1)+,d4			; x, y
+	move.w	8-4(a1),d5
+	muls	d6,d5				; z * height / 64 rows, x 1.25 (both are * 16)
+	move.l	d5,d1
+	lsl.l	#2,d5
+	add.l	d1,d5
+	swap	d5
+	add.w	d5,d4
+	move.l	d4,(a3)+
 	move.l	(a1)+,(a3)+
 	move.l	(a1)+,(a3)+
 	move.l	(a1)+,(a3)+
@@ -674,8 +790,7 @@ r3d_post:
 	move.w	r3d_prev,r3d_gq1
 	move.w	#1,r3d_qd
 	move.l	a1,G_QARG
-.sent:	move.w	#1,gpu_mode
-	move.w	#1,gpu_busy
+.sent:	move.w	#1,gpu_busy
 	movem.l	(a7)+,d0-d2/a0-a2
 	rts
 
@@ -689,7 +804,10 @@ r3d_frame3d:
 	bne.s	.busy
 	tst.w	r3d_qd
 	beq.s	.now
-	move.l	G_QARG,d1			; queued too late (the GPU had checked): start it now
+	move.l	G_QARG,d1
+	beq.s	.ret				; done already, since frame_flip3d looked: it notes that at the
+						; next VBlank (a frame started with block 0 wrote anywhere)
+	; queued too late (the GPU had checked): start it now
 	moveq	#0,d0
 	move.l	d0,G_QARG
 	move.l	d1,G_ARG
@@ -1229,6 +1347,7 @@ Q3_CAMX		equ	3
 Q3_CAMY		equ	4
 Q3_COS		equ	5
 Q3_SIN		equ	6
+Q3_CAMH		equ	7
 Q3_TEX		equ	8
 Q3_COLS		equ	11
 Q3_PAL		equ	12

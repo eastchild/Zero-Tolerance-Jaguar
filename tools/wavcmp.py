@@ -1,6 +1,7 @@
 """Compare two sound recordings (Jaguar build vs Mega Drive, MAME -wavwrite): the Jaguar one is
 aligned on the other by its loudness envelope (the boot delay), then per half-second: RMS of
-both and their strongest frequencies.
+both and their strongest frequencies; last, the distance between the two spectra (timbre).
+Title music, 28 s from second 12 of the Mega Drive's: 5.2 dB (15.3 with the first synthesizer).
 
 usage: python tools/wavcmp.py jag.wav md.wav [--secs 24] [--off seconds] [--from md_seconds]
 """
@@ -33,6 +34,30 @@ def peaks(seg, r, k=3):
         if len(out) == k:
             break
     return out
+
+
+def bands(s, r, t0, secs, n=48, lo=60, hi=9000):
+    """dB in n bands (geometric, triangles) every 20 ms from t0 on"""
+    e, f = np.geomspace(lo, hi, n + 2), np.fft.rfftfreq(4096, 1 / r)
+    w = np.array([np.clip(np.minimum((f - a) / (b - a), (c - f) / (c - b)), 0, None) for a, b, c in zip(e, e[1:], e[2:])])
+    w /= w.sum(1)[:, None]
+    size = int(.064 * r)
+    at = [int((t0 + i * .02) * r) for i in range(int(secs / .02))]
+    x = [np.abs(np.fft.rfft(s[a:a + size] * np.hanning(size), 4096)) ** 2 / size for a in at if 0 <= a < len(s) - size]
+    return 10 * np.log10(np.array(x) @ w.T + 1)
+
+
+def distance(j, rj, m, rm, off, secs):
+    """mean difference of the bands (dB), the loudness set aside; off refined to 20 ms"""
+    y, best = bands(m, rm, 0, secs), None
+    x = bands(j, rj, max(0, off - .5), secs + 1)
+    for d in range(0, len(x) - len(y) + 1):
+        c = (np.diff(x[d:d + len(y)], axis=0) * np.diff(y, axis=0)).mean()
+        if best is None or c > best[0]:
+            best = c, y - x[d:d + len(y)]
+    on = y.max(1) > y.max() - 45
+    gain = np.median(best[1][on])
+    return np.minimum(np.abs(best[1][on] - gain), 40).mean(), gain
 
 
 def main():
@@ -72,6 +97,7 @@ def main():
             t, sj.std(), " ".join("%d" % f for f in peaks(sj, rj)),
             sm.std(), " ".join("%d" % f for f in peaks(sm, rm))))
         t += 0.5
+    print("spectral distance %.2f dB (Mega Drive %+.1f dB louder)" % distance(j, rj, m, rm, off, min(t, a.secs)))
 
 
 if __name__ == "__main__":

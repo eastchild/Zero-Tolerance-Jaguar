@@ -1,0 +1,128 @@
+"""Check of the weapon over the 3D view (hud.s), in jagrun: the eight weapons, taken in turn with C, then
+walking. Each one must have its own picture and cover the last row of the view, and nothing below it.
+Then the map (key 1): the same pixels as on the Mega Drive's dashboard, walking and turning; hidden by a second press.
+And the portrait, its dithering mixed as on the 2D screens (check2d.py).
+
+usage: python tools/weapcheck.py [--rom build/zt.j64] [--map build/main.map]     (about a minute)
+Pictures: work/weapcheck/. Virtual Jaguar and BigPEmu can lose the last row of a scaled object where jagrun
+does not (hud.s OP_CUT): look at the bottom of the view there too after a change of the object.
+"""
+import argparse
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+from PIL import Image
+
+import check2d
+from jagrun import PROJ, symbols
+from r3dcheck import A6, start
+from vdpref import md_rgb, render
+
+OUT = os.path.join(PROJ, "work", "weapcheck")
+SLOTS, SHOWN, LEVEL = A6 - 0x6FCA, A6 - 0x6FB0, 0
+
+
+def play(rom, mapfile, items):
+    """These items in the slots after the first (item number = weapon number); returns the problems and the pictures' bytes."""
+    s, name, bad, pics = symbols(mapfile), "w%d" % items[0], [], {}
+    p, c, rd = start(rom, s, LEVEL)
+    try:
+        c("pad none")
+        c("run 120")
+        for i, it in enumerate(items, 1):
+            c("write %X %04X1400" % (SLOTS + 4 * i, it))
+        for _ in items:
+            c("pad c")
+            c("run 12")
+            c("pad none")
+            c("run 80")
+            w = rd(SHOWN, 1)[0]
+            pics[w] = rd(s["HUD_W2X1" if rd(s["hud_st"], 2)[1] else "HUD_W2X0"], 256 * 128)
+            c("pad up")
+            for k in range(4):
+                c("run 17")
+                f = "%s_%d_%d.png" % (name, w, k)
+                c("shot " + f)
+                im = Image.open(f).convert("RGB")
+                px, (wd, h) = im.load(), im.size
+                mid = range(wd * 3 // 8, wd * 3 // 4 + 8)                      # between the two counters
+                bot = max(y for y in range(h) if any(px[x, y] != (0, 0, 0) for x in range(wd // 4, wd // 3)))
+                n = [len({px[x, y] for x in mid}) for y in (bot, bot + 1)]
+                if n[0] < 2 or n[1] > 1:
+                    bad.append("weapon %d, %s: %s" % (w, f, "floor under it" if n[0] < 2 else "drawn below the view"))
+            c("pad none")
+            c("run 30")
+    finally:
+        p.kill()
+    return bad, pics
+
+
+def radar(rom, mapfile, level):
+    """The map shown over the view against the reference VDP -> the problems."""
+    s, bad, lit = symbols(mapfile), [], set()
+    p, c, rd = start(rom, s, level)
+    panel, state = s["hud_panels"] + 5 * s["HP_SIZE"], s["hud_st"] + 5 * s["HS_SIZE"]
+    off = int.from_bytes(rd(panel + s["HP_OFF"], 4), "big")
+    try:
+        for i, k in enumerate(("1", "up", "left", "up", "right", "up", "left", "up")):
+            c("pad " + k)
+            c("run 24")
+            c("until 68k %X 60" % s["hud_map"])                                # its sources as it is drawn...
+            cram, regs = rd(s["cram"], 128), rd(s["vdp_regs"], 32)
+            ref = render(rd(s["VRAM"], 65536), cram, regs, bytes(80)).crop((104, 136, 184, 216))
+            c("until 68k %X 60" % s["hud_map"])                                # ...shown before the next one
+            got = rd((s["HUD_SET1"] if rd(state, 2)[1] else s["HUD_SET0"]) + off, 3200)
+            pal = [md_rgb(int.from_bytes(cram[96 + 2 * j:98 + 2 * j], "big")) for j in range(16)]
+            px = ref.load()
+            n = sum(px[j % 80, j // 80] != pal[got[j // 2] >> (4 - j % 2 * 4) & 15] for j in range(6400))
+            lit.add(got)
+            if n:
+                bad.append("map, level %d, %d: %d wrong pixels" % (level, i, n))
+            if not i:                                                          # the portrait: panel 4, in the mean colours
+                want = check2d.ref(rd(s["VRAM"], 65536), regs, bytes(80))[132:196, 196:244]
+                cur = rd(s["hud_st"] + 4 * s["HS_SIZE"], 2)[1]
+                got = rd((s["HUD_SET1"] if cur else s["HUD_SET0"]) + off - 3072, 3072)
+                n = int.from_bytes(rd(s["UND_LIST"], 4), "big")
+                pair = [{int.from_bytes(q[:2], "big") // 2, int.from_bytes(q[2:], "big") // 2}
+                        for q in (rd(s["UND_LIST"] + 4 + 4 * j, 4) for j in range(n))]
+                want = [{int(w)} if w < 64 else {int(w) & 63, int(w) >> 6} for w in want.ravel()]
+                bad += ["portrait: %d wrong pixels" % k for k in
+                        [sum(w != (pair[g - 64] if g > 63 else {g}) for w, g in zip(want, got))] if k or not n]
+        if len(lit) < 4:
+            bad.append("map, level %d: it does not follow the player" % level)
+        for k in ("none", "1", "none"):
+            c("pad " + k)
+            c("run 12")
+        if rd(s["map_on"], 1) != b"\0":
+            bad.append("map, level %d: a second press does not hide it" % level)
+    finally:
+        p.kill()
+    return bad
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rom", default=os.path.join(PROJ, "build", "zt.j64"))
+    ap.add_argument("--map", default=os.path.join(PROJ, "build", "main.map"))
+    a = ap.parse_args()
+    a.rom, a.map = os.path.abspath(a.rom), os.path.abspath(a.map)
+    os.makedirs(OUT, exist_ok=True)
+    os.chdir(OUT)                                       # (shot: no spaces in its path)
+    rounds = [(4, 7, 8), (10, 11), (12, 13, 14)]             # (2, the vest, shows nothing)
+    with ThreadPoolExecutor(4) as ex:
+        maps = [ex.submit(radar, a.rom, a.map, lv) for lv in (0, 21)]
+        res = list(ex.map(lambda r: play(a.rom, a.map, r), rounds))
+    bad, pics = [b for r, _ in res for b in r], {k: v for _, q in res for k, v in q.items()}
+    bad += [b for m in maps for b in m.result()]
+    if len(pics) != 8:
+        bad.append("only the weapons %s were shown" % sorted(pics))
+    if len(set(pics.values())) != len(pics):
+        bad.append("same picture for two weapons")
+    print("\n".join(bad))
+    print("weapons, map: %s" % ("FAIL" if bad else "OK"))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

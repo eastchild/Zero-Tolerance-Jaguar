@@ -25,7 +25,7 @@ OUT = os.path.join(WORK, "fbcmp")
 
 def test_build(env, rom):
     """Build with env, copy the ROM and its map to rom; build/ holds the normal build again, whatever happens."""
-    build = [sys.executable, os.path.join(PROJ, "build.py"), "--norecomp"]
+    build = [sys.executable, os.path.join(PROJ, "build.py")]
     try:
         subprocess.run(build, env=env, check=True, stdout=subprocess.DEVNULL)
         shutil.copy(os.path.join(PROJ, "build", "zt.j64"), rom)

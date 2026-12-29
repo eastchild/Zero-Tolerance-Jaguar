@@ -1,9 +1,10 @@
 ; Zero Tolerance (Jaguar) - sound synthesizer (DSP), assembled on its own (build.py) and loaded
 ; by the 68000 (snd.s snd_boot).
 ; The translated Z80 driver (snd.s) puts its YM2612 / PSG writes into a ring in main RAM; the
-; main loop (register bank 1) reads them into a simplified model: the melody, not the YM2612's
-; sound (the user's choice): each FM channel is a sine following its loudest carrier operator
-; (level, frequency multiple, envelope); the PSG's 3 square tones and its noise; the DAC samples
+; main loop (register bank 1) reads them into a model of the chips: the 6 FM channels of the YM2612
+; with their 4 operators (sine, level, envelope, multiple, detune), 8 algorithms and feedback (not
+; the LFO, the SSG envelopes, the special mode of channel 3, the panning: the game does not use
+; them); the PSG's 3 square tones and its noise; the DAC samples
 ; (voices) read from the cartridge at the YM timer A rate. The main loop mixes blocks of BLK
 ; samples ahead; the I2S interrupt (register bank 0, ~21.9 kHz, SCLK 18) only plays them, so it
 ; stays short and never waits on the bus.
@@ -18,37 +19,37 @@ DAC_C		equ	159639			; DAC step (16.16) = DAC_C / (1024 - timer A)
 RING_MASK	equ	2047
 
 ; channel state (local RAM longs)
-FM_PHASE	equ	0
-FM_INC		equ	1
-FM_AMP		equ	2			; amplitude at the start of the next block (mix)
-FM_STAGE	equ	3			; envelope: 0 off, 1 attack, 2 decay 1, 3 decay 2, 4 release
-FM_TL		equ	4			; loudest carrier's total level, attenuation units
-FM_ALG		equ	5
-FM_LATCH	equ	6			; F-number high / block written ($A4-$A6), applied at $A0
-FM_ATT		equ	7			; envelope attenuation (16.16, 0-1023)
-FM_AR		equ	8			; operator 4's envelope (it is a carrier in every algorithm):
-FM_D1R		equ	9			; dsp_ea / dsp_eg entries of its rates, sustain level (16.16)
-FM_D2R		equ	10
-FM_SL		equ	11
-FM_RR		equ	12
-FM_OPA		equ	13			; state of the operator standing for the channel (fm_vol)
-FM_FINC		equ	14			; phase step of the F-number (before the multiple)
-FM_AMPT		equ	15			; amplitude at the end of the next block (eg_tick; mix ramps)
-FM_MINC		equ	16			; modulator (fm_vol: the loudest operator that is not a
-FM_MPH		equ	17			; carrier; none in algorithm 7): phase step, phase, depth
-FM_MD		equ	18			; (its total level), state (0: none)
-FM_MOPA		equ	19
-FM_SZ		equ	32			; longs
-; operator state (op_st: channel * 4 + operator, OP_SZ longs)
-OP_TL		equ	0			; total level (0-127)
-OP_MUL		equ	1			; frequency multiple
+FM_LATCH	equ	0			; F-number high / block written ($A4-$A6), applied at $A0
+FM_FINC		equ	1			; phase step of the F-number (before detune, multiple)
+FM_KC		equ	2			; key code (block, F-number bits: envelope rates, detune)
+FM_ALG		equ	3
+FM_FB		equ	4			; feedback of operator 1, its last two outputs
+FM_F1		equ	5
+FM_F2		equ	6
+FM_SZ		equ	8			; longs
+; operator state (op_st: channel * 4 + operator)
+OP_TL		equ	0			; total level, attenuation units (* 8)
+OP_MUL		equ	1			; frequency multiple | detune << 4 (register $30)
 OP_RAR		equ	2			; raw envelope rates R: attack | key scaling << 8, decay 1,
 OP_RD1		equ	3			; decay 2, sustain level (16.16) | release
 OP_RD2		equ	4
 OP_SLRR		equ	5
-OP_SZ		equ	8
+OP_PHASE	equ	6
+OP_INC		equ	7			; phase step
+OP_AMP		equ	8			; amplitude at the start, at the end of the next block (mix
+OP_AMPT		equ	9			; ramps)
+OP_STAGE	equ	10			; envelope: 0 off, 1 attack, 2 decay 1, 3 decay 2, 4 release
+OP_ATT		equ	11			; its attenuation (16.16, 0-1023)
+OP_AR		equ	12			; its rates since the last key on / off (tables ext_ea, ext_eg)
+OP_D1R		equ	13
+OP_D2R		equ	14
+OP_RR		equ	15
+OP_SZ		equ	16			; longs
+; tables in main RAM (dsp_par + 8, tools/dsptab.py)
+EXT_EG		equ	0
+EXT_EA		equ	256
+EXT_DT		equ	512
 EG_N		equ	64			; samples per envelope tick (tools/dsptab.py EG_N): a block
-MOD_SH		equ	3			; modulation depth (6: the YM2612's, too bright without the modulators' envelopes; 3 matches the Mega Drive's spectra best)
 BLK		equ	EG_N			; samples mixed at a time (mixbuf: 2 blocks)
 DAC_SH		equ	6			; DAC sample (-128..127) << DAC_SH: as loud as an FM channel at
 						; full level (dsptab.py FM_MAX), as on the YM2612
@@ -86,7 +87,7 @@ i2s_count:	dc.l	0			; samples played (I2S interrupts; the DIAG ROM reads it)
 	.if	(i2s_count-D_RAM)<>$5C
 	.error	"i2s_count not at D_RAM+$5C"
 	.endif
-dsp_par:	dc.l	0,0,0,0,0,0,0,0		; 68000: ring, &wi, (unused), &dac_go, &dac_addr,
+dsp_par:	dc.l	0,0,0,0,0,0,0,0		; 68000: ring, &wi, tables (EXT_*), &dac_go, &dac_addr,
 						; &dac_len, &dac_left (words: wi, dac_go)
 	.if	(dsp_par-D_RAM)<>$60
 	.error	"dsp_par not at D_RAM+$60"
@@ -290,7 +291,7 @@ apply:
 	add	r9,r8
 	add	r9,r8				; channel 0-5
 	move	r8,r14
-	shlq	#7,r14				; * FM_SZ * 4
+	shlq	#5,r14				; * FM_SZ * 4
 	movei	#fm_st,r0
 	add	r0,r14
 	movei	#$F0,r0
@@ -314,6 +315,17 @@ apply:
 	shrq	#3,r1
 	moveq	#7,r3
 	and	r3,r1				; block
+	move	r2,r3				; key code: block * 4 + 0 / 1 / 2 / 3 for F-number bits
+	shrq	#7,r3				; 10-7 = 0-6 / 7 / 8 / 9-15 (2 bits each in the constant)
+	shlq	#1,r3
+	movei	#$FFFE4000,r9
+	sh	r3,r9
+	moveq	#3,r3
+	and	r3,r9
+	move	r1,r3
+	shlq	#2,r3
+	or	r3,r9
+	store	r9,(r14+FM_KC)
 	movei	#FM_K,r3
 	mult	r3,r2
 	neg	r1
@@ -332,8 +344,11 @@ apply:
 	moveq	#7,r1
 	and	r7,r1
 	store	r1,(r14+FM_ALG)
-	movei	#fm_vol,r0
-	jump	t,(r0)
+	shrq	#3,r7
+	moveq	#7,r1
+	and	r7,r1
+	store	r1,(r14+FM_FB)
+	jump	t,(r24)
 	nop
 .nb0:	movei	#$30,r1				; operator registers $30-$9F
 	cmp	r1,r0
@@ -354,127 +369,65 @@ apply:
 	move	r8,r15
 	shlq	#2,r15
 	add	r1,r15
-	shlq	#5,r15				; (channel * 4 + operator) * OP_SZ * 4
+	shlq	#6,r15				; (channel * 4 + operator) * OP_SZ * 4
 	movei	#op_st,r1
 	add	r1,r15
 	movei	#ym_op,r1
 	jump	t,(r1)
 	nop
 
-; volume of channel r8 (state r14): the loudest carrier (its level, frequency multiple and
-; envelope stand for the channel; eg_tick applies the level). Return (r24).
-fm_vol:
-	load	(r14+FM_ALG),r1
-	movei	#alg_car,r2
-	shlq	#2,r1
-	add	r2,r1
-	load	(r1),r1				; carrier operators (bit 0: op 1)
-	move	r8,r2
-	shlq	#7,r2
-	movei	#op_st,r0
-	add	r0,r2				; the channel's 4 operators
-	movei	#128,r3				; loudest = lowest level
-	moveq	#4,r5
-.op:	load	(r2),r4
-	btst	#0,r1
-	jr	eq,.no
-	nop
-	cmp	r3,r4				; level - lowest
-	jr	pl,.no
-	nop
-	move	r4,r3
-	store	r2,(r14+FM_OPA)
-.no:	shrq	#1,r1
-	subq	#1,r5
-	jr	ne,.op
-	addqt	#32,r2				; (delay slot) OP_SZ * 4
-	shlq	#3,r3				; 0.75 dB = 8 attenuation units
-	store	r3,(r14+FM_TL)
-	; the modulator: the loudest of the other operators (the carrier's phase follows its sine,
-	; for the harmonics: a pure sine of these bass notes is hardly heard)
-	load	(r14+FM_ALG),r1
-	movei	#alg_car,r2
-	shlq	#2,r1
-	add	r2,r1
-	load	(r1),r1
-	moveq	#15,r0
-	xor	r0,r1				; the other operators
-	move	r8,r2
-	shlq	#7,r2
-	movei	#op_st,r0
-	add	r0,r2
-	movei	#128,r3
-	moveq	#0,r6				; (none)
-	moveq	#4,r5
-.mo:	load	(r2),r4
-	btst	#0,r1
-	jr	eq,.mn
-	nop
-	cmp	r3,r4
-	jr	pl,.mn
-	nop
-	move	r4,r3
-	move	r2,r6
-.mn:	shrq	#1,r1
-	subq	#1,r5
-	jr	ne,.mo
-	addqt	#32,r2				; (delay slot) OP_SZ * 4
-	store	r6,(r14+FM_MOPA)
-	moveq	#0,r4				; depth: dsp_exp[t & 63] >> (t >> 6), t = its TL * 8
-	cmpq	#0,r6
-	jr	eq,.md
-	nop
-	shlq	#3,r3
-	movei	#63,r0
-	and	r3,r0
-	shlq	#2,r0
-	movei	#dsp_exp,r4
-	add	r0,r4
-	load	(r4),r4
-	shrq	#6,r3
-	sh	r3,r4
-.md:	store	r4,(r14+FM_MD)
-	; fall through: the frequencies
-
-; phase steps of channel r14: F-number step * the multiple of the carrier, of the modulator.
-; Uses r0-r3, r9, r15. Return (r24).
+; phase steps of the 4 operators of channel r8 (state r14): (F-number step + detune) * multiple.
+; Uses r0-r7, r9, r15. Return (r24).
 fm_freq:
-	movei	#mulstep,r0
+	move	r8,r15
+	shlq	#8,r15
+	movei	#op_st,r0
+	add	r0,r15
+	load	(r14+FM_KC),r1			; detunes 1, 2, 3 of the key code: bits 8, 16, 24
+	movei	#dsp_par+8,r0
+	load	(r0),r0
+	shlq	#2,r1
+	add	r1,r0
+	movei	#EXT_DT,r1
+	add	r1,r0
+	load	(r0),r7
+	moveq	#4,r5
+	movei	#.op,r9
+.op:	load	(r15+OP_MUL),r1
+	move	r1,r2
+	shrq	#4,r2
+	moveq	#3,r3
+	and	r2,r3
+	shlq	#3,r3
+	move	r7,r4
+	sh	r3,r4
+	shlq	#24,r4
+	shrq	#24,r4
+	movei	#FM_K*2,r3			; one unit of the YM2612's detune
+	mult	r3,r4
+	btst	#2,r2				; 4-7: below
 	load	(r14+FM_FINC),r2
-	load	(r14+FM_OPA),r15
-	movei	#.rt5,r9
-	jump	t,(r0)
+	jr	eq,.dp
 	nop
-.rt5:
-	store	r2,(r14+FM_INC)
-	load	(r14+FM_FINC),r2
-	load	(r14+FM_MOPA),r15
-	movei	#.rt6,r9
-	jump	t,(r0)
-	nop
-.rt6:
-	store	r2,(r14+FM_MINC)
-	jump	t,(r24)
-	nop
-
-; r2 = phase step * the multiple of operator state r15 (0: none: * 1; multiple 0: / 2).
-; Uses r1, r3. Return (r9).
-mulstep:
-	cmpq	#0,r15
-	jr	eq,.mx
-	nop
-	load	(r15+OP_MUL),r1
-	cmpq	#0,r1
+	neg	r4
+.dp:	add	r4,r2
+	moveq	#15,r3
+	and	r3,r1
 	jr	ne,.mm
-	move	r2,r3				; (delay slot)
-	jr	t,.mx
+	move	r2,r3
+	jr	t,.ms				; multiple 0: / 2
 	shrq	#1,r2
-.mm:	subq	#1,r1
-	jr	eq,.mx
-	nop
-	jr	t,.mm
+.mm:	shrq	#16,r3				; * r1: low half, high half
+	mult	r1,r2
+	mult	r1,r3
+	shlq	#16,r3
 	add	r3,r2
-.mx:	jump	t,(r9)
+.ms:	store	r2,(r15+OP_INC)
+	addqt	#32,r15
+	subq	#1,r5
+	jump	ne,(r9)
+	addqt	#32,r15
+	jump	t,(r24)
 	nop
 
 ; operator register (group r0 $30-$90, value r7) of operator state r15, channel r8 (state r14).
@@ -484,7 +437,7 @@ ym_op:
 	cmp	r1,r0
 	jr	ne,.o4
 	nop
-	moveq	#15,r1				; frequency multiple
+	movei	#$7F,r1				; frequency multiple, detune
 	and	r7,r1
 	movei	#fm_freq,r0
 	store	r1,(r15+OP_MUL)
@@ -496,9 +449,9 @@ ym_op:
 	nop
 	movei	#$7F,r1				; total level
 	and	r7,r1
-	movei	#fm_vol,r0
+	shlq	#3,r1				; 0.75 dB = 8 attenuation units
 	store	r1,(r15)
-	jump	t,(r0)
+	jump	t,(r24)
 	nop
 .o5:	moveq	#31,r2
 	and	r7,r2				; a 5-bit rate: R = 2 * rate
@@ -553,7 +506,6 @@ ym_op:
 eg_rate:
 	cmpq	#0,r3
 	jr	eq,.z
-	nop
 	add	r2,r3
 	movei	#63,r0
 	cmp	r0,r3
@@ -563,13 +515,15 @@ eg_rate:
 .ok:	shlq	#2,r3
 	add	r16,r3
 	load	(r3),r3
-.z:	jump	t,(r9)
+.r:	jump	t,(r9)
 	nop
+.z:	jr	t,.r
+	moveq	#0,r3
 
 ; key on / off of channel r8, value r7 (operator bits 4-7). Return (r24).
 ym_key:
 	move	r8,r14
-	shlq	#7,r14
+	shlq	#5,r14
 	movei	#fm_st,r0
 	add	r0,r14
 	cmpq	#5,r8				; channel 6 carries the DAC when it is on
@@ -580,98 +534,104 @@ ym_key:
 	btst	#7,r0
 	jump	ne,(r24)
 	nop
-.k:	movei	#$F0,r0
-	and	r7,r0
+.k:	load	(r14+FM_KC),r17
+	move	r8,r15
+	shlq	#8,r15
+	movei	#op_st,r0
+	add	r0,r15
+	movei	#dsp_par+8,r18			; the rates' tables
+	load	(r18),r18
+	shrq	#4,r7				; bit 0: this operator
+	moveq	#4,r19
+.op:	load	(r15+OP_STAGE),r1
+	btst	#0,r7
 	movei	#.off,r0
 	jump	eq,(r0)
 	nop
-	load	(r14+FM_STAGE),r1		; on: attack from the current level (silence when
-	cmpq	#0,r1				; off), phase 0
-	jr	ne,.on
+	cmpq	#0,r1				; on: attack from the current level (silence when off),
+	jr	ne,.on				; phase 0; nothing if it is on already
 	nop
-	movei	#ATT_MAX,r1
-	store	r1,(r14+FM_ATT)
-.on:	load	(r14+FM_OPA),r15		; the chosen operator's envelope (none yet: as is)
-	cmpq	#0,r15
-	movei	#.st,r0
+	movei	#ATT_MAX,r0
+	store	r0,(r15+OP_ATT)
+	moveq	#4,r1
+.on:	cmpq	#4,r1
+	movei	#.nx,r0
+	jump	ne,(r0)
+	nop
+	moveq	#0,r0
+	store	r0,(r15+OP_PHASE)
+	jr	t,.rt
+	moveq	#1,r1
+.off:	cmpq	#0,r1				; off: release
+	movei	#.nx,r0
 	jump	eq,(r0)
 	nop
-	load	(r14+FM_LATCH),r2		; the rates: key code (block, F-number bits 10-9)
-	shrq	#1,r2				; >> (3 - key scaling) added
-	moveq	#31,r1
-	and	r1,r2
-	load	(r15+OP_RAR),r4
+	moveq	#4,r1
+.rt:	store	r1,(r15+OP_STAGE)
+	load	(r15+OP_RAR),r4			; its rates: key code >> (3 - key scaling) added
+	move	r17,r2
 	move	r4,r1
 	shrq	#8,r1
 	moveq	#3,r5
 	sub	r1,r5
 	sh	r5,r2
 	movei	#eg_rate,r6
-	movei	#dsp_ea,r16
-	moveq	#31,r3
-	shlq	#1,r3
-	addq	#1,r3				; 63
+	move	r18,r16
+	movei	#EXT_EA,r0
+	add	r0,r16
+	movei	#63,r3
 	and	r4,r3
-	movei	#.rt7,r9
+	move	pc,r9
 	jump	t,(r6)
-	nop
-.rt7:
-	store	r3,(r14+FM_AR)
-	movei	#dsp_eg,r16
+	addq	#6,r9
+	store	r3,(r15+OP_AR)
+	move	r18,r16				; (EXT_EG = 0)
 	load	(r15+OP_RD1),r3
-	movei	#.rt8,r9
+	move	pc,r9
 	jump	t,(r6)
-	nop
-.rt8:
-	store	r3,(r14+FM_D1R)
+	addq	#6,r9
+	store	r3,(r15+OP_D1R)
 	load	(r15+OP_RD2),r3
-	movei	#.rt9,r9
+	move	pc,r9
 	jump	t,(r6)
-	nop
-.rt9:
-	store	r3,(r14+FM_D2R)
+	addq	#6,r9
+	store	r3,(r15+OP_D2R)
 	load	(r15+OP_SLRR),r3
-	store	r3,(r14+FM_SL)
-	moveq	#31,r1
-	shlq	#1,r1
-	addq	#1,r1
+	movei	#63,r1
 	and	r1,r3
-	movei	#.rt10,r9
+	move	pc,r9
 	jump	t,(r6)
-	nop
-.rt10:
-	store	r3,(r14+FM_RR)
-.st:	moveq	#1,r1
-	moveq	#0,r0
-	store	r1,(r14+FM_STAGE)
-	store	r0,(r14+FM_PHASE)
-	jump	t,(r24)
-	nop
-.off:	load	(r14+FM_STAGE),r1		; off: release
-	cmpq	#0,r1
-	jump	eq,(r24)
-	nop
-	moveq	#4,r1
-	store	r1,(r14+FM_STAGE)
+	addq	#6,r9
+	store	r3,(r15+OP_RR)
+.nx:	shrq	#1,r7
+	addqt	#32,r15
+	subq	#1,r19
+	movei	#.op,r0
+	jump	ne,(r0)
+	addqt	#32,r15
 	jump	t,(r24)
 	nop
 
-; the 6 FM envelopes, one tick (EG_N samples), and the amplitudes the interrupt uses.
+; the 24 FM envelopes, one tick (EG_N samples), and the amplitudes at the end of the block.
 ; Uses r0-r9, r14-r19. Return (r24).
 eg_tick:
-	movei	#fm_st,r14
-	moveq	#6,r5
+	movei	#op_st,r14
+	moveq	#24,r5
 	movei	#ATT_MAX,r9
 	movei	#.ch,r16
 	movei	#.st,r17
 	movei	#.n1,r18
 	movei	#.a0,r19
-.ch:	load	(r14+FM_STAGE),r1
-	load	(r14+FM_ATT),r2
+	movei	#.am,r7
+.ch:	load	(r14+OP_STAGE),r1
+	load	(r14+OP_ATT),r2
+	cmpq	#0,r1
+	jump	eq,(r7)				; off
+	moveq	#0,r6
 	cmpq	#1,r1
 	jump	ne,(r18)
 	nop
-	load	(r14+FM_AR),r3			; attack: att -= att * share
+	load	(r14+OP_AR),r3			; attack: att -= att * share
 	cmpq	#0,r3
 	jump	eq,(r17)			; (AR 0: never)
 	nop
@@ -702,24 +662,24 @@ eg_tick:
 .n1:	cmpq	#2,r1
 	jr	ne,.n2
 	nop
-	load	(r14+FM_D1R),r3			; decay 1 down to the sustain level
-	load	(r14+FM_SL),r4
+	load	(r14+OP_D1R),r3			; decay 1 down to the sustain level
+	load	(r14+OP_SLRR),r4
+	shrq	#6,r4				; (without the release rate, in the low bits)
 	add	r3,r2
+	shlq	#6,r4
 	cmp	r4,r2
 	jr	mi,.cl
 	nop
+	move	r4,r2				; not past it: a tick of a fast decay is up to 39 dB
 	jr	t,.cl
 	moveq	#3,r1
 .n2:	cmpq	#3,r1
 	jr	ne,.n3
 	nop
-	load	(r14+FM_D2R),r3			; decay 2
+	load	(r14+OP_D2R),r3			; decay 2
 	jr	t,.ad
 	nop
-.n3:	cmpq	#4,r1
-	jr	ne,.st				; (0: off)
-	nop
-	load	(r14+FM_RR),r3			; release
+.n3:	load	(r14+OP_RR),r3			; release
 .ad:	add	r3,r2
 .cl:	cmp	r9,r2
 	jr	mi,.st
@@ -729,14 +689,10 @@ eg_tick:
 	jr	ne,.st
 	nop
 	moveq	#0,r1				; released: off
-.st:	store	r1,(r14+FM_STAGE)
-	store	r2,(r14+FM_ATT)
+.st:	store	r1,(r14+OP_STAGE)
+	store	r2,(r14+OP_ATT)
 	moveq	#0,r6				; amplitude: dsp_exp[t & 63] >> (t >> 6)
-	cmpq	#0,r1
-	movei	#.am,r7
-	jump	eq,(r7)
-	nop
-	load	(r14+FM_TL),r3
+	load	(r14+OP_TL),r3
 	move	r2,r4
 	shrq	#16,r4
 	add	r3,r4				; t = envelope + total level
@@ -752,12 +708,11 @@ eg_tick:
 	load	(r6),r6
 	shrq	#6,r4
 	sh	r4,r6
-.am:	store	r6,(r14+FM_AMPT)
-	movei	#FM_SZ*4,r3
-	add	r3,r14
+.am:	store	r6,(r14+OP_AMPT)
+	addqt	#32,r14
 	subq	#1,r5
 	jump	ne,(r16)
-	nop
+	addqt	#32,r14
 	jump	t,(r24)
 	nop
 
@@ -966,96 +921,161 @@ mix:
 	subq	#1,r5
 	jr	ne,.zsl
 	addqt	#4,r4
-	; FM: 6 sines (phase-modulated by the modulator's sine when there is one), amplitude
-	; ramped from FM_AMP to FM_AMPT over the block
-	movei	#fm_st,r14
+	; FM: the operators in order 1-4, each for the whole block: its sine, its phase moved by the
+	; output of its modulators (modbuf A, B), into the mix, A or B (alg_rt); amplitude ramped
+	; from OP_AMP to OP_AMPT. r12: bits 0 / 1 = something in A / B.
+	movei	#op_st,r14
+	movei	#fm_st,r15
 	movei	#dsp_sin,r17
 	movei	#$3FC,r18
-	moveq	#6,r15
-.fc:	load	(r14+FM_INC),r2			; step
-	load	(r14),r1			; phase
-	load	(r14+FM_AMP),r3
-	load	(r14+FM_AMPT),r7
-	load	(r14+FM_MINC),r12
-	load	(r14+FM_MD),r19
-	move	r3,r0
+	moveq	#6,r28
+.fc:	load	(r15+FM_ALG),r0
+	movei	#alg_rt,r1
+	shlq	#2,r0
+	add	r0,r1
+	load	(r1),r19
+	moveq	#0,r12
+	moveq	#4,r31
+.fo:	load	(r14+OP_AMP),r3
+	load	(r14+OP_AMPT),r7
+	load	(r14+OP_INC),r2
+	load	(r14+OP_PHASE),r1
+	moveq	#3,r26				; modulated by A (1) or B (2), if there is something
+	and	r19,r26
+	and	r12,r26
+	move	r19,r8				; into the mix (0), A (1), B (2)
+	shrq	#2,r8
+	moveq	#3,r0
+	and	r0,r8
+	btst	#4,r19				; in place of what is there
+	jr	eq,.fa
+	nop
+	or	r8,r12
+	xor	r8,r12
+.fa:	move	r3,r0
 	or	r7,r0
-	movei	#.fs,r0
+	movei	#.act,r0
 	jump	ne,(r0)
 	nop
-	move	r2,r0				; silent: the phases run on
-	shlq	#6,r0
-	add	r0,r1
-	load	(r14+FM_MPH),r8
-	move	r12,r0
-	shlq	#6,r0
-	add	r0,r8
-	store	r8,(r14+FM_MPH)
-	movei	#.fn,r0
+	shlq	#6,r2				; silent: the phase runs on
+	movei	#.fe,r0
 	jump	t,(r0)
+	add	r2,r1
+.act:	move	r16,r4				; r4: where, r29: what to keep there
+	moveq	#0,r29
+	subq	#1,r29
+	cmpq	#0,r8
+	jr	eq,.dst
 	nop
-.fs:	move	r7,r6
+	move	r8,r4
+	shlq	#8,r4
+	movei	#modbuf-(BLK*4),r0
+	add	r0,r4
+	move	r8,r0
+	and	r12,r0
+	jr	ne,.dst
+	or	r8,r12
+	moveq	#0,r29
+.dst:	move	r7,r6
 	sub	r3,r6
 	sharq	#6,r6				; ramp step
-	move	r16,r4
 	movei	#BLK,r5
-	cmpq	#0,r19
-	movei	#.fm2,r0
+	cmpq	#4,r31				; operator 1: feedback
+	jr	ne,.nfb
+	nop
+	load	(r15+FM_FB),r30
+	cmpq	#0,r30
+	movei	#.fbk,r0
 	jump	ne,(r0)
 	nop
-.fsl:	add	r2,r1
+.nfb:	cmpq	#0,r26
+	movei	#.mod,r0
+	jump	ne,(r0)
+	nop
+.l0:	add	r2,r1				; alone
 	move	r1,r8
 	shrq	#22,r8
 	and	r18,r8
 	add	r17,r8
 	load	(r8),r8
-	imult	r3,r8
 	load	(r4),r9
+	imult	r3,r8
+	and	r29,r9
 	sharq	#15,r8
-	add	r8,r9
-	store	r9,(r4)
 	add	r6,r3
+	add	r8,r9
 	subq	#1,r5
-	jr	ne,.fsl
+	store	r9,(r4)
+	jr	ne,.l0
 	addqt	#4,r4
-	movei	#.fn,r0
+	movei	#.fe,r0
 	jump	t,(r0)
 	nop
-.fm2:	load	(r14+FM_MPH),r7			; modulated: carrier phase + modulator sine * depth
-	movei	#.fl2,r0			; (MOD_SH: depth 8192 = +-2^(MOD_SH-4) turns)
-.fl2:	add	r12,r7
-	move	r7,r8
-	shrq	#22,r8
-	and	r18,r8
-	add	r17,r8
-	load	(r8),r8
-	imult	r19,r8
+.mod:	shlq	#8,r26
+	movei	#modbuf-(BLK*4),r0
+	add	r0,r26
+	movei	#.l1,r0
+.l1:	load	(r26),r8			; modulated: +-8192 = +-4 turns
 	add	r2,r1
-	shlq	#MOD_SH,r8
+	shlq	#21,r8
+	addqt	#4,r26
 	add	r1,r8
 	shrq	#22,r8
 	and	r18,r8
 	add	r17,r8
 	load	(r8),r8
-	imult	r3,r8
 	load	(r4),r9
+	imult	r3,r8
+	and	r29,r9
 	sharq	#15,r8
-	add	r8,r9
-	store	r9,(r4)
 	add	r6,r3
+	add	r8,r9
 	subq	#1,r5
+	store	r9,(r4)
 	jump	ne,(r0)
 	addqt	#4,r4
-	store	r7,(r14+FM_MPH)
-	load	(r14+FM_AMPT),r7
-.fn:	store	r1,(r14)
-	store	r7,(r14+FM_AMP)
-	movei	#FM_SZ*4,r0
-	add	r0,r14
-	subq	#1,r15
+	movei	#.fe,r0
+	jump	t,(r0)
+	nop
+.fbk:	addq	#12,r30				; the sum of its last two outputs << (12 + feedback)
+	neg	r30
+	load	(r15+FM_F1),r26
+	load	(r15+FM_F2),r27
+	movei	#.l2,r0
+.l2:	add	r26,r27
+	add	r2,r1
+	sh	r30,r27
+	move	r27,r8
+	move	r26,r27
+	add	r1,r8
+	shrq	#22,r8
+	and	r18,r8
+	add	r17,r8
+	load	(r8),r26
+	load	(r4),r9
+	imult	r3,r26
+	and	r29,r9
+	sharq	#15,r26
+	add	r6,r3
+	add	r26,r9
+	subq	#1,r5
+	store	r9,(r4)
+	jump	ne,(r0)
+	addqt	#4,r4
+	store	r26,(r15+FM_F1)
+	store	r27,(r15+FM_F2)
+.fe:	store	r1,(r14+OP_PHASE)
+	store	r7,(r14+OP_AMP)
+	shrq	#8,r19
+	addqt	#32,r14
+	subq	#1,r31
+	movei	#.fo,r0
+	jump	ne,(r0)
+	addqt	#32,r14
+	subq	#1,r28
 	movei	#.fc,r0
 	jump	ne,(r0)
-	nop
+	addqt	#32,r15
 	; PSG: 3 squares
 	movei	#psg_st,r14
 	moveq	#3,r15
@@ -1185,12 +1205,22 @@ mix:
 	jump	ne,(r18)
 	addqt	#4,r4
 	store	r1,(r14+1)
-.dx:	; clamp to 16 bits
+.dx:	; a soft low-pass (y += (x - y) * 3 / 4, -3 dB near 5 kHz: the Mega Drive's output has one,
+	; at 3 kHz), then clamp to 16 bits
+	movei	#lp_y,r14
+	load	(r14),r3
 	movei	#32767,r6
 	movei	#-32768,r7
 	move	r16,r4
 	movei	#BLK,r5
+	movei	#.csl,r0
 .csl:	load	(r4),r8
+	sub	r3,r8
+	move	r8,r2
+	sharq	#2,r2
+	sub	r2,r8
+	add	r8,r3
+	move	r3,r8
 	cmp	r6,r8
 	jr	mi,.c1
 	nop
@@ -1201,8 +1231,9 @@ mix:
 	move	r7,r8
 .c2:	store	r8,(r4)
 	subq	#1,r5
-	jr	ne,.csl
+	jump	ne,(r0)
 	addqt	#4,r4
+	store	r3,(r14)
 	jump	t,(r24)
 	nop
 
@@ -1258,7 +1289,16 @@ x_irq:	movei	#irq_n,r30
 	.long
 irq_n:		dc.l	0,0,0,0,0,0		; interrupts seen (1: I2S, not counted)
 slot_op:	dc.l	0,2,1,3			; $40 / $44 / $48 / $4C -> operator 1 / 3 / 2 / 4
-alg_car:	dc.l	8,8,8,8,$A,$E,$E,$F	; carriers by algorithm (bit 0: op 1)
+; by algorithm, a byte per operator (1 in the low one): modulated by (0 none, 1 A, 2 B) | into (0 the
+; mix, 1 A, 2 B) << 2 | in place of what is there << 4
+alg_rt:		dc.l	$01151514		; 1 > 2 > 3 > 4
+		dc.l	$01150414		; (1 + 2) > 3 > 4
+		dc.l	$01061814		; (1 + (2 > 3)) > 4
+		dc.l	$01041514		; ((1 > 2) + 3) > 4
+		dc.l	$01140114		; (1 > 2) + (3 > 4)
+		dc.l	$01010114		; 1 > (2, 3, 4)
+		dc.l	$00000114		; (1 > 2) + 3 + 4
+		dc.l	0			; 1 + 2 + 3 + 4
 isr_on:		dc.l	0			; dsp_main ready (the interrupt mixes)
 	.include "../build/gen/dsp_tab.s"
 	.long
@@ -1275,7 +1315,9 @@ dac_en:		ds.l	1
 ta_hi:		ds.l	1
 ta_lo:		ds.l	1
 produced:	ds.l	1			; samples mixed (mix)
+lp_y:		ds.l	1			; the low-pass's last output
 mixbuf:		ds.l	2*BLK			; two blocks: the interrupt plays one
+modbuf:		ds.l	2*BLK			; A, B (mix)
 st_end:
 dsp_end:
 	.if	dsp_end>(D_ENDRAM-64)

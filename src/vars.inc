@@ -24,9 +24,11 @@ vdp_code:	ds.w	1
 vdp_pend:	ds.w	1
 vdp_fill:	ds.w	1
 cram:		ds.w	64
+clut_cur:	ds.w	64		; the same in RGB16 (vdp_data_w1); just after cram: r3d_enter
 vsram:		ds.w	40
 clut_next:	ds.w	64
 md2rgb:		ds.w	512
+md2rgbw:	ds.w	2048		; the same, by the colour word itself (offset 0000 BBB0 GGG0 RRR0)
 	.long
 vdp_par:	ds.l	32		; GPU parameter block
 g2_hlist:	ds.l	4*128		; GPU 2D: high priority tiles of the line being drawn
@@ -35,6 +37,21 @@ vram_dirty:	ds.b	2048		; per 32-byte VRAM block: vram_gen (1-255) when last writ
 					; empty (2D, gpu.s g2_empty)
 	.long
 disp_cache:	ds.l	2*128		; hal.s dispatch_find
+SPEC_N		equ	133
+spec_tab:	ds.l	SPEC_N		; raywalk.s: routine of each special cell type
+RAY_NSEEN	equ	256
+ray_sp:		ds.l	1		; end of ray_sl
+ray_sl:		ds.w	3*RAY_NSEEN	; cells emptied for the rest of the view: address, value
+ray_step:	ds.w	1		; columns between two rays
+ray_end:	ds.w	1		; last column of the faces the ray recorded
+ray_col:	ds.w	1		; column of the probe ray
+ray_miss:	ds.w	1		; column of the last probe that failed ($7FFF: none)
+ray_hit:	ds.b	1		; the ray stopped on the cell -$7188
+ray_probe:	ds.b	1		; probe ray: draws and records nothing
+ray_nop:	ds.b	1		; no probe rays in this view
+		ds.b	1
+	.long				; (the GPU reads the next ones)
+spr_raw:	ds.l	2*80		; SAT entries spr_list was made from (vdp_sprites)
 spr_list:	ds.l	8*80
 
 z80ram:		ds.b	$2000
@@ -78,6 +95,13 @@ r3d_blk:	ds.w	1		; parameter block of the last frame sent (0/1)
 r3d_skyline:	ds.w	1		; palette line of the sky panorama
 r3d_skyreq:	ds.w	1		; sky to rebuild (sky_build)
 r3d_nsky:	ds.w	1		; statistics: sky builds started
+r3d_camh:	ds.w	1		; height of the eye in the view being recorded
+ray_far:	ds.w	1		; length of the rays, cells (r3d_begin)
+spr_far:	ds.w	1		; objects farther than this are not shown
+spr_items:	ds.w	40*5		; items in view (the game's list, $10A2, longer)
+r3d_sdh:	ds.w	1		; r3d_kick: height of the frame - that of its sprites, * 16
+r3d_same:	ds.b	1		; r3d_kick: not 0: the previous view's faces can be used too
+		ds.b	1
 r3d_skycnt:	ds.w	1		; sky cell columns left to build
 r3d_skycx:	ds.w	1		; next one
 	.long
@@ -89,7 +113,6 @@ r3d_skyrows:	ds.w	1		; view rows down to the last one of sky (r3d_palbg)
 r3d_zview:	ds.w	1		; last view that had a wall with holes
 r3d_fbsky:	ds.l	3		; same for the frame in FB3D_0 / FB3D_1 / FB3D_2
 gpu_prog:	ds.w	1		; GPU program loaded: 0 = 2D (gpu.s), 1 = 3D (gpu3d.s)
-gpu_mode:	ds.w	1		; mode of the frame being drawn (becomes disp_mode)
 	.long
 r3d_tcur:	ds.l	1		; jag_vbl when the current view was stored
 r3d_tick:	ds.l	1		; jag_vbl of the last game iteration (r3d_pace)
@@ -99,6 +122,10 @@ r3d_gspr:	ds.b	16*R3D_MAXS	; sprites sorted far to near, for the GPU
 r3d_ns:		ds.w	1
 		ds.w	1
 r3d_slots:	ds.b	R3D_NSLOT*SLOT_SIZE	; finished views
+r3d_fullsky:	ds.l	1		; r3d_skyxy and r3d_views of the last frame drawn with the camera
+r3d_full:	ds.w	1		; at the current view (r3d_kick)
+		.even
+		.long
 r3d_par:	ds.l	32		; GPU parameter block (gpu3d.s Q_*): scratch set built
 					; by r3d_kick, sent by r3d_post as a copy in r3d_blocks
 r3d_pbs:	ds.b	2*R3D_PB	; palettes and background (r3d_palbg), two sets
@@ -151,6 +178,7 @@ snd_spdif:	ds.l	1		; stack found after a bad pass
 snd_spbad:	ds.w	1		; bad passes
 	.long
 snd_ring:	ds.l	SND_RING	; YM2612 / PSG writes for the DSP
+op_last:	ds.l	1		; object list op_refresh showed last (gpu2dl5.s)
 vdp_vbs:	ds.b	1		; VBlank since the last status read (vdp.s)
 snd_dac_mode:	ds.b	1
 snd_dac_busy:	ds.b	1		; a sample started, its end not yet seen
@@ -160,12 +188,17 @@ snd_held:	ds.b	1		; the game holds the Z80 bus
 snd_part:	ds.b	1		; the game is sending a command in several parts (recomp/config.py PRE)
 vbl_in:		ds.b	1			; main.s: in the VBlank interrupt (the next one: list refresh only)
 vbl_late:	ds.b	1			; VBlanks whose sound and game parts are still to do
+gm_mask:	ds.b	1			; the game masks the interrupts (recomp/config.py): list refresh only
+gm_late:	ds.b	1			; a VBlank came meanwhile (main.s vbl_unmask)
 vram_gen:	ds.b	1		; generation of the VRAM writes: changed by each hud_build
 cram_chg:	ds.b	1		; CRAM written since the CLUT was last loaded from it (3D)
 hud_inval:	ds.b	1		; bit 0: every panel to rebuild (3D mode entered)
 op_inval:	ds.b	1		; 3D mode: the object list changes (else: copied, op_refresh)
 snd_ymreg:	ds.b	1		; YM2612 address latched, its part
 snd_ympart:	ds.b	1
+map_on:		ds.b	1		; the map is wanted (hud.s hud_mapkey)
+map_ok:		ds.b	1		; drawn since
+map_key:	ds.b	1		; key 1 held
 		.even
 save_buf:	ds.b	12		; save.s: the saved password (9 characters, 0, magic slot)
 save_done:	ds.b	1		; save.s: restored at power on already
@@ -185,6 +218,7 @@ hs2x_xe:	ds.w	1
 hs2x_y1:	ds.w	1
 hs2x_g0:	ds.w	1
 hud_lend:	ds.l	1		; end of hud_list
+hm_c:		ds.l	9		; hud_mix: blocks of a cell (the last two: 0)
 hud_list:	ds.l	80		; sprite attribute entries in link order
 hud_on:		ds.w	1		; panels built at least once
 hud_all:	ds.w	1		; hud_build: high byte not 0 = every panel to rebuild
