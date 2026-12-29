@@ -79,7 +79,11 @@ tex_nload:	ds.w	1		; strips loaded (statistics)
 spr_src:	ds.l	SPR_NSLOT	; sprite cache (r3d.s spr_get): graphics in each slot (0: none)
 spr_stamp:	ds.w	SPR_NSLOT	; r3d_views when the slot was last used
 spr_nconv:	ds.w	1		; sprites smoothed (statistics)
-spr_grid:	ds.b	34*34		; spr_s2x: the sprite unpacked, 1 byte per pixel, border repeated
+spr_wcol:	ds.w	1		; sprite being smoothed (spr_step): columns left (0: none),
+spr_idle:	ds.w	1		; r3d_views when there was nothing to smooth
+spr_wslot:	ds.w	1		; its slot, its graphics
+spr_wkey:	ds.l	1
+spr_grid:	ds.b	34*34		; spr_unpack: the sprite unpacked, 1 byte per pixel, border repeated
 		.even
 r3d_cur:	ds.w	1		; slot of the current view (-1: none)
 r3d_prev:	ds.w	1		; slot of the previous view (-1: none)
@@ -121,6 +125,13 @@ r3d_sprs:	ds.b	16*R3D_MAXS
 r3d_gspr:	ds.b	16*R3D_MAXS	; sprites sorted far to near, for the GPU
 r3d_ns:		ds.w	1
 		ds.w	1
+r3d_dv:		ds.b	DV_SIZE		; doors of the view being recorded
+r3d_dcell:	ds.l	R3D_MAXD	; their cells
+r3d_va:		ds.l	1		; r3d_kick: slot of the current view, of the previous one
+r3d_vb:		ds.l	1
+r3d_dt:		ds.w	1		; doors: VBlanks since the current view (r3d_doort)
+r3d_dmove:	ds.b	1		; one was still on its way in the last frame
+		ds.b	1
 r3d_slots:	ds.b	R3D_NSLOT*SLOT_SIZE	; finished views
 r3d_fullsky:	ds.l	1		; r3d_skyxy and r3d_views of the last frame drawn with the camera
 r3d_full:	ds.w	1		; at the current view (r3d_kick)

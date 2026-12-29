@@ -859,6 +859,26 @@ réinjection et une enveloppe par opérateur (`dsp.s`, tables `dsptab.py`), puis
 **Contrôles** : `check2d.py` connaît le mélange des couleurs, `weapcheck.py` vérifie la carte et le portrait, `wavcmp.py`
 donne l'écart de timbre.
 
+## 2026-12-29 — ouverture des portes
+
+Le jeu fait avancer une porte d'un quart de case par pas (12 par seconde) : quatre positions en tout. Trois défauts :
+- **Mouvement saccadé et porte en double** : la vue précédente et la vue courante étaient dessinées ensemble, donc la porte
+  aussi, à deux positions. Les portes ne sont plus des faces ordinaires : elles sont notées une fois par vue (`r3d.s`
+  `r3d_door`), et leurs battants placés pour chaque image (`r3d_doorf`, 3e liste de `gpu3d.s`). Ils vont à vitesse constante
+  vers la position voulue par le jeu (`DOOR_V` : ouverture en 26 trames) ; suivre les pas du jeu, de durée variable, donnait
+  encore des à-coups.
+- **Battants faux** : chaque moitié montrait la texture entière, écrasée, avec du bruit au bord. Chacune montre la sienne
+  (bits 1 et 2 du mot flags). `r3dcheck.py` ne le voyait pas : sa référence faisait la même erreur.
+- **Arrêt à l'ouverture sur un ennemi** : chaque nouvelle image d'ennemi était lissée tout de suite, 3 à 4 trames par
+  morceau (vues de 10 à 25 trames). Elle s'affiche d'abord telle quelle, puis est lissée par morceaux dans le temps d'attente
+  (`spr_step`), avec un Scale2x plus rapide. Vues à l'ouverture : 4 à 8 trames. Cela vaut aussi hors des portes.
+  Revers : dans une scène chargée, des ennemis gardent leurs pixels d'origine quelques secondes.
+
+**Contrôle** : `r3dcheck.py` ouvre et referme une porte et vérifie que ses battants glissent sans saut ni double.
+`viewcheck.py` compare aussi les portes ; il a trouvé un registre non sauvé dans `r3d_door` (d5, la rangée du rayon), qui
+faisait disparaître des murs près des portes (corrigé avant livraison).  
+Programme GPU : 3 840 octets, 3 936 en version diag (limite 4 064).
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

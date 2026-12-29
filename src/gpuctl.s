@@ -134,7 +134,7 @@ frame_flip:
 	addq.w	#1,frames_done
 	.if	ZT_DIAG
 	moveq	#3,d0				; stage 3 (green): a 2D frame shown
-	bsr	diag_stage
+	jsr	diag_stage
 	.endif
 	move.l	fb_drawing,fb_shown
 	move.l	G_DONE,d0
@@ -164,7 +164,7 @@ frame_flip3d:
 	addq.w	#1,frames_done
 	.if	ZT_DIAG
 	moveq	#5,d0				; stage 5 (white): a 3D frame shown
-	bsr	diag_stage
+	jsr	diag_stage
 	.endif
 .nd:	tst.w	r3d_qd
 	beq.s	.nq

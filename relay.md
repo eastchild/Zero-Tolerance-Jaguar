@@ -3,11 +3,7 @@
 Liste demandée par l'utilisateur le 2026-12-29. Les pistes sont des points de départ, pas des causes vérifiées.
 Quand un point est fini : le cocher ici et le décrire dans `docs/AVANCEMENT.md`.
 
-- [ ] **1. Ouverture des portes plus fluide**
-  - Piste : la caméra glisse déjà entre deux pas du jeu (10 à 12 par seconde) ; voir si la position de la porte avance
-    seulement à chaque pas, et la faire glisser de la même façon.
-  - Où : `src/r3d.s`, `src/raywalk.s` (`.probe`, portes déjà vues), `$009226` dans `docs/RAM_MAP.md` (cases spéciales).
-  - Contrôles : `tools/r3dcheck.py` (le niveau 9 a une porte coulissante), `tools/viewcheck.py`.
+- [x] **1. Ouverture des portes plus fluide** : fait le 2026-12-29 (`docs/AVANCEMENT.md`, « ouverture des portes »).
 
 - [ ] **2. Transition entre les niveaux** (il manque sans doute une animation)
   - D'abord : enregistrer la même transition sur Mega Drive (MAME) et sur Jaguar, et comparer image par image.

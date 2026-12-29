@@ -37,6 +37,8 @@ Q_NF2	equ	14
 Q_BG	equ	15			; background: runs of rows (colour twice, rows <= 100), 0 rows: end
 Q_SPR	equ	20			; sprites (16 bytes each, far to near)
 Q_NSPR	equ	21
+Q_DOORS	equ	25			; third face list: the doors (r3d.s r3d_doorf)
+Q_ND	equ	26
 
 NEAR	equ	24
 SCR_W	equ	320
@@ -253,7 +255,6 @@ face:
 	addq	#6,r31
 	move	r3,r22				; D1
 	move	r4,r23				; L1
-	moveq	#0,r24				; u1
 	; corner 2
 	loadw	(r15),r1
 	addqt	#2,r15
@@ -279,6 +280,13 @@ face:
 	bset	#0,r28				; bit 0: sloped (descriptor addresses are even)
 .nosh:	loadw	(r15),r0			; flags
 	addqt	#22,r15				; next face (records of 32 bytes)
+	moveq	#4,r24				; half of a door: 2 = first half of the texture (u2 = 1024),
+	moveq	#2,r1				; 4 = second one (u1 = 1024)
+	and	r0,r24
+	and	r0,r1
+	shlq	#8,r24				; u1
+	shlq	#9,r1
+	sub	r1,r27
 	moveq	#1,r1
 	and	r1,r0
 	shlq	#4,r0				; layer offset in the column entry: 0 solid, 16 see-through
@@ -476,15 +484,22 @@ next_face:
 	nop
 list_end:
 	movefa	r1,r1
-	cmpq	#0,r1
 	movei	#pass2,r0
-	jump	ne,(r0)
-	moveq	#1,r1
-	moveta	r1,r1				; list 1 (previous view)
-	load	(r14+Q_FACES2),r15
+	addq	#1,r1
+	movei	#list_start,r2
+	cmpq	#2,r1
+	moveta	r1,r1
+	jr	eq,.doors			; list 2: the doors
+	nop
+	jump	pl,(r0)
+	nop
+	load	(r14+Q_FACES2),r15		; list 1: the previous view
 	load	(r14+Q_NF2),r21
-	movei	#list_start,r0
-	jump	t,(r0)
+	jump	t,(r2)
+	nop
+.doors:	load	(r14+Q_DOORS),r15
+	load	(r14+Q_ND),r21
+	jump	t,(r2)
 	nop
 
 ;---------------------------------------------------------------- pass 2: draw the walls
@@ -605,10 +620,14 @@ sprite:
 	div	r26,r17
 	or	r17,r17
 	div	r11,r12
-	movei	#g3_pal,r15
+	btst	#0,r16				; raw graphics (r3d.s spr_get): 32 rows, not 64
+	jr	eq,.sm
+	or	r12,r12
+	shrq	#1,r12
+.sm:	movei	#g3_pal,r15
 	btst	#1,r31
 	jr	eq,.np
-	or	r12,r12
+	nop
 	addqt	#32,r15
 	addqt	#32,r15
 .np:	; rows [y0, y0 + hp) clipped to the view
@@ -685,7 +704,11 @@ sprite:
 	movei	#63,r0
 	sub	r3,r0
 	move	r0,r3
-.nmir:	cmp	r3,r18
+.nmir:	btst	#0,r16
+	jr	eq,.nraw
+	nop
+	shrq	#1,r3				; raw: pixel column 0..31, 32 rows of it
+.nraw:	cmp	r3,r18
 	movei	#.have,r0
 	jump	eq,(r0)
 	nop
@@ -696,11 +719,18 @@ sprite:
 	moveq	#2,r30
 	sub	r0,r30
 	shrq	#1,r3
+	moveq	#16,r2				; longs of a column
 	shlq	#6,r3
 	move	r16,r1
-	add	r3,r1
+	btst	#0,r1
+	jr	eq,.smo
+	nop
+	bclr	#0,r1
+	shrq	#1,r3
+	shrq	#1,r2
+.smo:	add	r3,r1
+	move	r2,r3
 	move	r14,r2
-	moveq	#16,r3
 	movei	#expand,r0
 	move	pc,r13
 	jump	t,(r0)

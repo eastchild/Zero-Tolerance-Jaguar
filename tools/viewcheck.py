@@ -85,6 +85,8 @@ class Build:
             self.log.append(("ERROR %s at %06X" % (e, u.reg_read(UC_M68K_REG_PC)),))
         if u.reg_read(UC_M68K_REG_PC) != STOP or self.w(self.s["fatal_code"] + 2):
             self.log.append(("NOT FINISHED %06X" % u.reg_read(UC_M68K_REG_PC),))
+        n, doors = self.w(self.s["r3d_dv"]), self.s["r3d_dv"] + 20
+        self.log += [("door", self.w(ad), self.w(ad + 2), self.w(ad + 4), self.w(ad + 6)) for ad in range(doors, doors + 8 * n, 8)]
         u.mem_write(0x1F116A, bytes(4))                                     # (end of spr_items: an address of this build)
         return self.log, bytes(u.mem_read(0x1F0000, SP - 0x1F0000 - 0x100))  # (without the stack)
 
@@ -93,6 +95,10 @@ def seen(log, x, y, cs):
     """nearest solid face in each of the 320 columns"""
     c, s = (v / 256 for v in struct.unpack(">2h", cs))
     f = [(q[2] - x, q[3] - y, q[4] - x, q[5] - y, q[6:]) for q in dict.fromkeys(log) if q[0] == "face" and not q[1] & 1]
+    for q in log:
+        if q[0] == "door" and not q[4]:                                     # closed: hides what is behind
+            a, b = ((128, 0), (128, 256)) if q[3] == 0 else ((0, 128), (256, 128))
+            f.append((q[1] + a[0] - x, q[2] + a[1] - y, q[1] + b[0] - x, q[2] + b[1] - y, "door"))
     out = []
     for i in range(320):
         k = (i - 159.7) / 160
@@ -137,9 +143,9 @@ def compare(level, views):
             ang &= 0x180                                                    # the four axes have their own code
         (log, ram), (log2, ram2) = (k.view(zram, x, y, ang) for k in b)
         faces += sum(r[0] == "face" for r in log)
-        objs += sum(r[0] == "sprite" for r in log)
+        objs += sum(r[0] in ("sprite", "door") for r in log)
         why = [r[0] for r in log + log2 if r[0][:3] in ("ERR", "NOT")]
-        d = set(r for r in log if r[0] == "sprite") ^ set(r for r in log2 if r[0] == "sprite")
+        d = set(r for r in log if r[0] in ("sprite", "door")) ^ set(r for r in log2 if r[0] in ("sprite", "door"))
         if d:
             why.append("objects %s" % sorted(d)[:2])
         cs = b[0].ram[0x8124 + ang * 4:0x8128 + ang * 4]

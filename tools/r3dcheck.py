@@ -8,12 +8,14 @@ end of a frame, its parameter block, face lists, textures and sprites are read, 
 again in floating point and compared: a pixel is wrong if its colour is nowhere in the reference within
 1 pixel (a wider margin hides stairs along the walls). A frame passes with less than 1 % of them.
 Pictures of the worst frame per level (GPU | reference | wrong pixels): work/r3dcheck/.
+First, a door of level 0 is opened and closed: it must slide, one copy of each half, without a jump.
 """
 import argparse
 import json
 import os
 import random
 import re
+import struct
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -35,12 +37,11 @@ def sdiv(a, b):
     return q if (a < 0) == (b < 0) else -q
 
 
-def render(rd, tie=0):
-    """rd(address, length) -> bytes. The frame of the block at G_ARG: the GPU's, ours, faces, see-through columns, sprites.
-    tie: how much nearer (share of the depth) a face of the previous view must be to hide one of the current view."""
+def render(rd):
+    """rd(address, length) -> bytes. The frame of the block at G_ARG: the GPU's, ours, faces, see-through columns, sprites"""
     long = lambda ad, n=1: np.frombuffer(rd(ad, 4 * n), ">u4").astype(np.int64)
     word = lambda ad, n: np.frombuffer(rd(ad, 2 * n), ">i2").astype(np.int64)
-    q = [int(x) for x in long(int(long(G_ARG)[0]), 24)]
+    q = [int(x) for x in long(int(long(G_ARG)[0]), 27)]
     cx, cy, cc, cs, eye = (x - (x >> 31 << 32) for x in q[3:8])
     pal = long(q[12], 32) & 0xFFFF
     ref = np.zeros((H, W), np.int64)
@@ -53,12 +54,12 @@ def render(rd, tie=0):
         y, ad = y + rows, ad + 8
     cols = [[(0, 0, None)] * W, [(0, 0, None)] * W]                         # solid, see-through: iz, uz, face
     nfaces = nsee = 0
-    for ad, n, tie in ((q[1], q[2], 0), (q[13], q[14], tie)):
+    for ad, n in ((q[1], q[2]), (q[13], q[14]), (q[25], q[26])):            # two views, doors
         recs = word(ad, 16 * n).reshape(n, 16) if n else []
         for r in recs:
             r = [int(x) for x in r]
             p = []
-            for x, yy, u in ((r[0], r[1], 0), (r[2], r[3], 2048)):
+            for x, yy, u in ((r[0], r[1], (r[5] & 4) << 8), (r[2], r[3], 2048 - ((r[5] & 2) << 9))):
                 dx, dy = x - cx, yy - cy
                 p.append([(dx * cc + dy * cs) >> 8, (dy * cc - dx * cs) >> 8, u])
             for plane in (lambda c: c[0] - NEAR, lambda c: c[0] + c[1], lambda c: c[0] - c[1]):
@@ -77,7 +78,7 @@ def render(rd, tie=0):
                 for x in range(xa, xb):
                     t = (x * 256 + 128 - e[0][0]) / w if w >= 256 else (x - xa) * 256 / w
                     iz = int(e[0][1] + (e[1][1] - e[0][1]) * t)
-                    if iz > layer[x][0] * (1 + tie):
+                    if iz > layer[x][0]:
                         layer[x] = (iz, e[0][2] + (e[1][2] - e[0][2]) * t, r)
     tex = {}
 
@@ -108,13 +109,16 @@ def render(rd, tie=0):
             ref[ys, x] = v
     for i in range(q[21]):                                                  # sprites
         x, yy, w, h, z, fl = (int(v) for v in word(q[20] + 16 * i, 6))
-        gfx = np.frombuffer(rd(int(long(q[20] + 16 * i + 12)[0]), 2048), "u1").reshape(32, 64)
+        ad = int(long(q[20] + 16 * i + 12)[0])                              # odd: not smoothed yet, 32 x 32
+        gfx = np.frombuffer(rd(ad & ~1, 2048), "u1")
+        gfx = gfx[:512].reshape(16, 32).repeat(2, 1) if ad & 1 else gfx.reshape(32, 64)
         x0, y0, wp, hp = x, yy, w, h
         for sx in range(max(0, x0), min(W, x0 + wp)):
             if cols[0][sx][0] >= z << 4:
                 continue
             c = (sx - x0) * 64 // wp
             c = 63 - c if fl & 1 else c
+            c >>= ad & 1
             pix = (gfx[c >> 1] >> (0 if c & 1 else 4)) & 15
             ys = np.arange(max(0, y0), min(H, y0 + hp))
             k = pix[(ys - y0) * 64 // hp]
@@ -174,11 +178,56 @@ def stairs(rd):
     return [(i % 32, i // 32) for i, k in enumerate(rd(at, 1024)) if 0x12 <= kind[k] <= 0x15]
 
 
-def play(rom, mapfile, level, frames):
-    s = symbols(mapfile)
+def frame_end(mapfile):
+    """address of g3_fend (gpu3d.s)"""
     lst = open(os.path.join(os.path.dirname(mapfile), "gpu3d.lst")).read()
     lines = lst[lst.index("\n", re.search(r"^\s*\d+\s+g3_fend:", lst, re.M).start()):]
-    fend = 0xF03000 + int(next(m.group(1) for m in re.finditer(r"^\s*\d+\s+([0-9A-F]{8})\s+[0-9A-Fx]{4}", lines, re.M)), 16)
+    return 0xF03000 + int(next(m.group(1) for m in re.finditer(r"^\s*\d+\s+([0-9A-F]{8})\s+[0-9A-Fx]{4}", lines, re.M)), 16)
+
+
+def door(rom, mapfile):
+    """The door of cell (6, 7) of level 0, entered from the left, then left again: its gap (256 = open) frame by frame"""
+    s, fend = symbols(mapfile), frame_end(mapfile)
+    p, c, rd = start(rom, s, 0)
+    long = lambda ad, n=1: struct.unpack(">%dI" % n, rd(ad, 4 * n))
+    east = next(a for a in range(512) if rd(0x8124 + a * 4, 4) == b"\1\0\0\0")
+    for off, v in ((0x7214, 5 * 256 + 100), (0x7212, 7 * 256 + 128), (0x71FC, east), (0x7200, 256), (0x71FE, 0)):
+        c("write %X %04X" % (A6 - off, v))
+    gaps, bad = [], []
+    c("run 20")
+    for i in range(110):
+        c("pad " + ("down" if 256 in gaps else "none" if any(gaps) else "up"))  # (backwards: the door is still in view)
+        c("run 1")                                                          # (another frame than the last one)
+        c("until gpu %X 60" % fend)
+        q = long(long(G_ARG)[0], 27)
+        halves = {}
+        for r in (struct.unpack(">16h", rd(q[25] + 32 * j, 32)) for j in range(q[26])):
+            if r[0] == r[2] == 6 * 256 + 128 and 6 * 256 < (r[1] + r[3]) / 2 < 9 * 256:
+                if r[5] in halves:
+                    bad.append("frame %d: a half twice" % i)
+                halves[r[5]] = sorted((r[1], r[3]))
+        if not halves:
+            gaps.append(256)                                                # open: nothing to draw
+        elif sorted(halves) != [2, 4]:
+            bad.append("frame %d: halves %s" % (i, halves))
+        else:
+            a, b = sorted(halves.values())
+            gaps.append(b[0] - a[1])
+        if gaps[-1] == 0 and 256 in gaps:
+            break
+    p.kill()
+    top = gaps.index(256) if 256 in gaps else len(gaps)
+    steps = [b - a for a, b in zip(gaps, gaps[1:])]
+    if min(steps[:top], default=0) < 0 or max(steps[top:], default=0) > 0 or gaps[0] or gaps[-1] or top == len(gaps):
+        bad.append("not opened then closed: %s" % gaps)
+    if max(map(abs, steps)) >= 64:                                          # (64: the game's step, both halves)
+        bad.append("jumps: %s" % gaps)
+    print("door: %d positions between closed and open%s" % (len(set(gaps)) - 2, "".join("; " + b for b in bad)))
+    return bad
+
+
+def play(rom, mapfile, level, frames):
+    s, fend = symbols(mapfile), frame_end(mapfile)
     p, c, rd = start(rom, s, level)
     num = lambda name, n: int.from_bytes(rd(s[name], n), "big")
     rnd, worst = random.Random(level), (-1,)
@@ -199,8 +248,6 @@ def play(rom, mapfile, level, frames):
         fb, ref, nf, see, ns = render(rd)
         bad = compare(fb, ref)
         done += 1
-        if bad.mean() >= .01:       # a sliding door is there twice in one plane: rounding decides which is seen
-            bad &= compare(fb, render(rd, .01)[1]) & compare(fb, render(rd, -.01)[1])
         share = bad.mean() * 100
         nbad += share >= 1
         nfaces += nf
@@ -230,9 +277,10 @@ def main():
     one = lambda x: subprocess.run([sys.executable, __file__, "--rom", a.rom, "--map", a.map, "--frames", str(a.frames),
                                     "--levels", str(x)]).returncode
     with ThreadPoolExecutor(4) as pool:                                     # (an emulator per level: one per core)
+        d = pool.submit(door, os.path.abspath(a.rom), os.path.abspath(a.map))
         bad = sum(r != 0 for r in pool.map(one, lv))
     print("3D frames against the reference:", "OK" if not bad else "%d level(s) DIFFER" % bad)
-    sys.exit(bad != 0)
+    sys.exit(bool(bad or d.result()))
 
 
 if __name__ == "__main__":

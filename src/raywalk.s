@@ -293,19 +293,14 @@ ray_spec:
 	bsr	ray_seen
 	moveq	#0,d3
 	rts
-.probe:	lea	-$705A(a6),a3			; doors already recorded in this view ($AF5E, $AD8C):
-.l1:	cmpa.l	-$7146(a6),a3			; they go through and do nothing more
-	bcc.s	.p2
-	cmpa.l	(a3)+,a0
-	bne.s	.l1
-	moveq	#0,d3
-	rts
-.p2:	lea	-$7032(a6),a3
-.l2:	cmpa.l	-$7142(a6),a3
-	bcc.s	.stop
-	cmpa.l	(a3)+,a0
-	bne.s	.l2
-	moveq	#0,d3
+.probe:	lea	r3d_dcell,a3			; doors already recorded in this view (r3d.s r3d_door): they
+	move.w	r3d_dv,d3			; go through and do nothing more
+	bra.s	.pn
+.pl:	cmpa.l	(a3)+,a0
+	beq.s	.pd
+.pn:	dbf	d3,.pl
+	bra.s	.stop
+.pd:	moveq	#0,d3
 	rts
 .stop:	addq.l	#8,a7				; anything else: end of the probe, without a hit
 	rts

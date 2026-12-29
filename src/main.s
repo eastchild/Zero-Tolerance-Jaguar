@@ -455,7 +455,7 @@ vbl_unmask:
 ; the rest of the VBlank: stack = hal_val, registers, interrupt's frame
 vbl_body:
 	.if	ZT_DIAG
-	bsr	diag_vbl
+	jsr	diag_vbl
 	.endif
 	; the rest can outlast the field (3D frame start, sound driver): the next VBlank may interrupt
 	; it, only to refresh the object list (vbl_isr .nest), else that field shows nothing or a shifted picture
@@ -491,7 +491,7 @@ vbl_body:
 	.if	ZT_DIAG
 	move.l	d0,-(a7)
 	moveq	#2,d0				; stage 2 (yellow): the game runs
-	bsr	diag_stage
+	jsr	diag_stage
 	move.l	(a7)+,d0
 	.endif
 	move.w	#$2700,sr

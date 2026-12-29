@@ -24,6 +24,8 @@ Adresses de code = ROM Mega Drive. Statut : **v** vérifié (dump/trace), **h** 
 | $00C8A8/$C910/$C97C/$C842 | murs diagonaux (types 2,5 / 3,4) | h |
 | $009226 | case spéciale (types ≥ 6 : portes…) | h |
 | $00481A-$0048A6 | tracé de colonne déroulé (entrée calculée, écrit 1 octet tous les 4) | v |
+| $00AD8C / $AF5E, $00AE2E / $B000 | porte fermée, porte qui bouge (plan x / plan y au milieu de la case) | v |
+| $00B25E, $00B35C | ouvre une porte (le joueur entre dans sa case) ; fait avancer les portes ouvertes | v |
 | $00E816 | bornage position joueur ($0500-$1B00) puis traitement de la case courante | h |
 
 ## RAM
@@ -47,6 +49,7 @@ Adresses de code = ROM Mega Drive. Statut : **v** vérifié (dump/trace), **h** 
 | `-$6FDC(a6)` | l | **pointeur de la carte** 32×32 octets (ligne = 32 octets) | v |
 | `-$43A(a6)` | 256 o | type de chaque code de case : 0 vide, 1 mur, 2-5 diagonales, ≥6 spécial | v |
 | `-$C3A(a6)` | 256×8 o | 4 mots par code de case : texture de chaque face | v |
+| `-$713A(a6)` | 14 o × n | portes en mouvement : case (l), ouverture `$4` (0 à $80, pas de $20), code de case, x, y ; fin : `-$713E` | v |
 | `-$5B18(a6)` / `-$5B16(a6)` | w / l | nombre / liste chaînée d'objets (x `$20`, y `$22`) | h |
 | $FF3926 | 2×5120 o | tampon de la vue 3D en tuiles 4 bpp (256×80), DMA en VRAM $4020 | v |
 | $FF2916 `-$56EA(a6)` | w | minuterie en VBlank | v |

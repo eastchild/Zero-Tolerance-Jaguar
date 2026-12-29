@@ -32,9 +32,10 @@ The names stay the same from one version to the next: note the date you received
 
 1. **Does the game start?** Logos, title, introduction, commando selection, briefing.
 2. **The 3D view**: does it fill the screen? Do the walls show the "DOCKBRIDGE ROOM 2" textures and the
-   doors? Do enemies appear from far enough away, without popping up suddenly? Does the sky show the
-   stars and the orange planet? The textures are smoothed (softened
-   diagonals): do any walls have the wrong texture, especially when you arrive in a new level?
+   doors? Do the doors slide smoothly, without a jump or a double picture? Do enemies appear from far
+   enough away, without popping up suddenly? Does the sky show the stars and the orange planet? The
+   textures are smoothed (softened diagonals): do any walls have the wrong texture, especially when you
+   arrive in a new level?
 3. **The weapon and the HUD**: the weapon at the bottom centre, the inventory at the top, the counters at
    the bottom, the commando's portrait above the left counter. Key **1**: does the small map appear on
    the right, follow you, and disappear when you press again?
@@ -144,11 +145,11 @@ Les noms ne changent pas d'une version à l'autre : notez la date à laquelle vo
 ### Ce que nous voulons savoir
 
 1. **Le jeu démarre-t-il ?** Logos, titre, introduction, choix du commando, briefing.
-2. **La vue 3D** : s'affiche-t-elle en plein écran ? Les murs portent-ils bien les textures
-   « DOCKBRIDGE ROOM 2 » et les portes ? Les ennemis se voient-ils d'assez loin, sans apparaître
-   d'un coup ? Le ciel montre-t-il les étoiles et la planète orange ?
-   Les textures sont lissées (diagonales adoucies) : y a-t-il des murs aux mauvaises
-   textures, surtout en arrivant dans un nouveau niveau ?
+2. **La vue 3D** : s'affiche-t-elle en plein écran ? Les murs portent-ils bien les textures «
+   DOCKBRIDGE ROOM 2 » et les portes ? Les portes coulissent-elles sans à-coup ni image double ? Les
+   ennemis se voient-ils d'assez loin, sans apparaître d'un coup ? Le ciel montre-t-il les étoiles et
+   la planète orange ? Les textures sont lissées (diagonales adoucies) : y a-t-il des murs aux
+   mauvaises textures, surtout en arrivant dans un nouveau niveau ?
 3. **L'arme et le HUD** : l'arme au centre-bas, l'inventaire en haut, les compteurs en bas,
    la photo du commando au-dessus du compteur de gauche. Touche **1** : la petite carte
    apparaît-elle à droite, vous suit-elle, et disparaît-elle au second appui ?

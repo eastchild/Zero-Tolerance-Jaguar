@@ -7,6 +7,8 @@
 ; main loop); the GPU draws a frame every VBlank it can, with the camera interpolated between
 ; the last two views and the faces of both (no holes at the screen edges while turning).
 ;
+; Doors: kept apart from the faces, moved smoothly between two views (r3d_door, r3d_doorf).
+;
 ; Height of the eye: H = -$71E6 (jump > 0, crouch < 0, hits, stairs: -$6E92 taken off). A wall h
 ; rows high is drawn h * H / 64 rows lower, as the game does ($D202); the sprites come with it.
 ; Face record (32 bytes): x1,y1,x2,y2 (world 8.8; texture u=0 at corner 1), slope (-$6E8E: not 0
@@ -26,10 +28,17 @@ R3D_FREC	equ	32			; face record size
 R3D_TICK	equ	5			; VBlanks per game iteration (12 Hz NTSC; MD ~11 Hz)
 A6B		equ	ZRAM+$8000		; the game's a6
 R3D_MAXS	equ	48			; sprites per view
+R3D_MAXD	equ	24			; doors per view
 ; view slot: header (count, x, y, angle, cos, sin, sprite count, spare) + faces + sprites
 SLOT_FACES	equ	16
 SLOT_SPRS	equ	16+(R3D_FREC*R3D_MAXF)
-SLOT_SIZE	equ	SLOT_SPRS+(16*R3D_MAXS)
+; doors of a view (r3d_dv): count, spare word, the 8 strips of their texture, doors: x, y (corner of the
+; cell), plane (0: x = its middle, 1: y), opening (0 closed - $80 open)
+DV_TEX		equ	4
+DV_REC		equ	20
+DV_SIZE		equ	DV_REC+(8*R3D_MAXD)
+SLOT_DOORS	equ	SLOT_SPRS+(16*R3D_MAXS)
+SLOT_SIZE	equ	SLOT_DOORS+DV_SIZE
 R3D_NSLOT	equ	6			; current, previous, those of the frames drawn / queued
 
 ;---------------------------------------------------------------------------- recording
@@ -37,6 +46,7 @@ R3D_NSLOT	equ	6			; current, previous, those of the frames drawn / queued
 r3d_begin:
 	clr.w	r3d_nf
 	clr.w	r3d_ns
+	clr.w	r3d_dv
 	move.l	#ray_sl,ray_sp
 	move.w	A6B-$7214,r3d_camx
 	move.w	A6B-$7212,r3d_camy
@@ -84,6 +94,60 @@ r3d_face_see:
 	bsr	r3d_rec
 	rts
 
+; jump targets replacing $AD90, $AE2E (door in the plane x = middle of its cell), $AF62, $B000 (y = middle),
+; closed or moving: recorded once per view. The game moves a door by a quarter of a cell per step: its two
+; halves are placed for each frame, between two views (r3d_doorf). a0 = cell, d0, d1 = its column and row
+; from the player's. Returns d3 = 0: the ray goes through. Uses a3.
+r3d_door_x:
+	moveq	#0,d3
+	bra.s	r3d_door
+r3d_door_y:
+	moveq	#1,d3
+r3d_door:
+	movem.l	d0-d2/d5/a4,-(a7)		; (d5: the ray's, tex_slots uses it)
+	lea	r3d_dcell,a3
+	move.w	r3d_dv,d2
+	bra.s	.n
+.lp:	cmpa.l	(a3)+,a0
+	beq	.ret				; recorded by another ray
+.n:	dbf	d2,.lp
+	move.w	r3d_dv,d2
+	cmpi.w	#R3D_MAXD,d2
+	bcc.s	.ret
+	move.l	a0,(a3)
+	addq.w	#1,r3d_dv
+	lea	r3d_dv+DV_REC,a4
+	lsl.w	#3,d2
+	adda.w	d2,a4
+	add.w	A6B-$71FA,d0
+	lsl.w	#8,d0
+	move.w	d0,(a4)+
+	add.w	A6B-$71F8,d1
+	lsl.w	#8,d1
+	move.w	d1,(a4)+
+	move.w	d3,(a4)+
+	clr.w	(a4)				; opening: from the game's list of moving doors
+	lea	A6B-$713A,a3
+.m:	cmpa.l	A6B-$713E,a3
+	bcc.s	.closed
+	cmpa.l	(a3),a0
+	beq.s	.moves
+	lea	14(a3),a3
+	bra.s	.m
+.moves:	move.w	4(a3),(a4)
+.closed:
+	tst.w	d2				; first door: the texture (one for all)
+	bne.s	.ret
+	lea	r3d_dv+DV_TEX,a4
+	move.l	A6B-$1B1A,(a4)
+	move.l	A6B-$1B16,4(a4)
+	move.l	A6B-$1B12,8(a4)
+	move.l	A6B-$1B0E,12(a4)
+	bsr	tex_slots
+.ret:	movem.l	(a7)+,d0-d2/d5/a4
+	moveq	#0,d3
+	rts
+
 ; background fill ($7F92): nothing to do
 r3d_skip:
 	rts
@@ -119,7 +183,7 @@ spr_xz:
 ; The original view maps onto ours x 2.5 horizontally (its columns are 2 pixels wide), x 1.25
 ; vertically (rows 0-79 -> 50-149).
 ; Record (16 bytes): x, y, w, h (pixels of our view), z (* 16), flags (bit 0 mirrored, bit 1 shaded),
-; graphics.
+; graphics (+ 1: raw, spr_get).
 r3d_sprite:
 	add.w	d1,d4				; right edge, bottom: the parts of an object join
 	muls	#5,d1
@@ -165,7 +229,7 @@ r3d_sprite:
 	move.l	a1,(a5)+			; G2T_ZONE there)
 	.else
 	move.l	a1,-(a7)
-	bsr	spr_get				; its smoothed copy
+	bsr	spr_get				; its copy, smoothed if it is ready
 	move.l	a1,(a5)+
 	movea.l	(a7)+,a1
 	.endif
@@ -200,8 +264,14 @@ r3d_rec:
 	move.l	(a4)+,(a5)+
 	move.l	(a4)+,(a5)+
 	move.l	(a4)+,(a5)+
-	movem.l	d0-d1/a0-a1,-(a7)		; strips -> texture cache slots (loaded: tex_get)
 	lea	-16(a5),a4
+	bsr.s	tex_slots
+	movea.l	(a7)+,a4
+.full:	rts
+
+; the 8 strips at a4 -> texture cache slots (loaded: tex_get). Uses d5, a4.
+tex_slots:
+	movem.l	d0-d1/a0-a1,-(a7)
 	lea	tex_map,a0
 	lea	tex_stamp,a1
 	moveq	#8-1,d5
@@ -221,12 +291,11 @@ r3d_rec:
 	move.w	d0,(a4)+
 	dbf	d5,.ts
 .te:	movem.l	(a7)+,d0-d1/a0-a1
-	movea.l	(a7)+,a4
-.full:	rts
+	rts
 
 ; end of a view (rts of $B9A6): store it in the free slot, it becomes the current view
 r3d_end:
-	movem.l	d0-d2/a0-a2,-(a7)
+	movem.l	d0-d3/a0-a2,-(a7)
 	move.w	sr,-(a7)
 	move.w	#$2700,sr			; the VBlank reads the slots
 	; free slot: neither current nor previous, nor read by a GPU frame in flight (the one drawn,
@@ -288,7 +357,16 @@ r3d_end:
 	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
 	dbf	d0,.cs
-.nos:	movem.l	(a7)+,a1
+.nos:	movea.l	(a7),a1
+	lea	SLOT_DOORS-SLOT_FACES(a1),a1
+	lea	r3d_dv,a0
+	move.w	(a0),d0
+	addq.w	#1,d0				; DV_REC + 8 bytes per door
+	move.l	(a0)+,(a1)+
+.cd:	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	dbf	d0,.cd
+	movem.l	(a7)+,a1
 	lea	r3d_faces,a0
 	move.w	r3d_nf,d0
 	beq.s	.nof
@@ -305,7 +383,29 @@ r3d_end:
 .nof:	tst.w	r3d_alive			; back from a 2D screen: the last view may be of another place,
 	bne.s	.al				; the camera must not come from it
 	move.w	#-1,r3d_cur
-.al:	move.w	r3d_cur,r3d_prev
+	; the doors of the view that becomes the previous one: where they are now (r3d_dopen)
+.al:	bsr	r3d_doort
+	move.w	r3d_cur,d0
+	bmi.s	.nd
+	move.w	r3d_prev,d1
+	bmi.s	.nd
+	tst.b	r3d_same
+	beq.s	.nd
+	movem.l	d2/a5-a6,-(a7)
+	mulu	#SLOT_SIZE,d0
+	mulu	#SLOT_SIZE,d1
+	lea	r3d_slots+SLOT_DOORS,a6
+	lea	(a6,d1.l),a5
+	adda.l	d0,a6
+	move.w	(a6),d3
+	lea	DV_REC(a6),a6
+	bra.s	.dn
+.dl:	bsr	r3d_dopen
+	move.w	d2,6(a6)
+	addq.l	#8,a6
+.dn:	dbf	d3,.dl
+	movem.l	(a7)+,d2/a5-a6
+.nd:	move.w	r3d_cur,r3d_prev
 	move.w	d2,r3d_cur
 	move.l	jag_vbl,d0
 	move.l	d0,d1
@@ -333,7 +433,7 @@ r3d_end:
 	clr.w	r3d_vblk			; VRAM view area: blanked by the next view DMA (vdp.s)
 .nsky:	move.w	#30,r3d_alive			; stay in 3D mode while views keep coming
 .drop:	move.w	(a7)+,sr
-	movem.l	(a7)+,d0-d2/a0-a2
+	movem.l	(a7)+,d0-d3/a0-a2
 	rts
 
 ; before the first view of a level: 3D from it to the game loop (r3d_pace ends the hold). The game
@@ -350,8 +450,8 @@ r3d_enter:
 	rts
 
 ; before each iteration of the game loop ($1442): one iteration every R3D_TICK VBlanks.
-; The waiting time is used for the HUD and the sky (at least one sky column per iteration, more
-; while there is time); then the wait is a stop (no RAM polling: less bus contention), with
+; The waiting time is used for the HUD, the sky and the sprites (at least one sky column and one piece of
+; sprite per iteration, more while there is time); then the wait is a stop (no RAM polling: less bus contention), with
 ; interrupts masked while testing so that a VBlank between the test and the stop is taken at once.
 r3d_pace:
 	move.l	d0,-(a7)
@@ -368,6 +468,7 @@ r3d_pace:
 	beq.s	.hud
 	bsr	sky_col
 .hud:	bsr	hud_build
+	bsr	spr_step
 	sf	r3d_hold
 .wt:	ori.w	#$0700,sr
 	move.l	jag_vbl,d0
@@ -375,9 +476,15 @@ r3d_pace:
 	cmpi.l	#R3D_TICK,d0
 	bcc.s	.go
 	tst.w	r3d_skycnt
-	beq.s	.stop
+	beq.s	.spr
 	move.w	(a7),sr				; time left: one more sky column
 	bsr	sky_col
+	bra.s	.wt
+.spr:	move.w	r3d_views,d0
+	cmp.w	spr_idle,d0
+	beq.s	.stop
+	move.w	(a7),sr				; or a piece of a sprite
+	bsr	spr_step
 	bra.s	.wt
 .stop:
 	.if	ZT_DIAG				; diagnostic build: time spent waiting
@@ -424,6 +531,8 @@ r3d_kick:
 	lea	r3d_slots,a1
 	adda.l	d0,a1				; previous view
 .noprev:
+	move.l	a0,r3d_va
+	move.l	a1,r3d_vb
 	; interpolation factor f (0..256) = time since the current view / view period
 	move.l	jag_vbl,d7
 	sub.l	r3d_tcur,d7
@@ -432,7 +541,7 @@ r3d_kick:
 	cmpi.w	#256,d7
 	bls.s	.f1
 	move.w	#256,d7
-.f1:
+.f1:	bsr	r3d_doort
 	; camera = prev + (cur - prev) * f
 	lea	r3d_par+(Q3_CAMX*4),a2
 	moveq	#2-1,d6				; x, y (words at +2, +4 of the slots)
@@ -545,6 +654,8 @@ r3d_kick:
 .pbok:	; the camera has reached the current view and a frame shows it already: not the same picture again
 	; (the GPU and the blitter would only slow the game down)
 	cmpi.w	#256,d7
+	bne.s	.draw
+	tst.b	r3d_dmove
 	bne.s	.draw
 	move.w	r3d_views,d0
 	move.l	r3d_skyxy,d1
@@ -735,7 +846,8 @@ R3D_PB		equ	128+(8*202)		; palettes, runs (200 at most) and their end
 ; (the one drawn, the one queued): r3d_post copies the set into the block the frame in flight does
 ; not use (they alternate) and sends that one.
 R3D_BLKSPR	equ	128			; block: par (32 longs), sprites (R3D_MAXS x 16 bytes)
-R3D_BLK		equ	R3D_BLKSPR+(16*R3D_MAXS)
+R3D_BLKDOOR	equ	R3D_BLKSPR+(16*R3D_MAXS)	; faces of the doors: two each
+R3D_BLK		equ	R3D_BLKDOOR+(2*R3D_FREC*R3D_MAXD)
 
 ; r3d_now = 1: GPU idle, start the frame; 0: queue it (G_QARG). Its frame buffer: not shown and,
 ; when queued, not the one being drawn. Saves everything.
@@ -775,6 +887,7 @@ r3d_post:
 .cpe:	dbf	d1,.cpp
 	lea	R3D_BLKSPR(a1),a0		; the block's own sprites
 	move.l	a0,Q3_SPR*4(a1)
+	bsr	r3d_doorf
 	move.l	a1,r3d_lastblk
 	tst.w	r3d_now
 	beq.s	.queue
@@ -796,6 +909,150 @@ r3d_post:
 
 	.long
 r3d_fbs:	dc.l	FB3D_0,FB3D_1,FB3D_2
+
+; faces of the doors for the frame of block a1: those of the current view, then those only the previous
+; view has. Each half shows its own half of
+; the texture (flags 2: u 0-1024, 4: 1024-2048).
+r3d_doorf:
+	movem.l	d0-d7/a0-a6,-(a7)
+	lea	R3D_BLKDOOR(a1),a2
+	move.l	a2,Q3_DOORS*4(a1)
+	moveq	#R3D_MAXD,d7			; room left
+	sf	r3d_dmove
+	movea.l	#SLOT_DOORS,a0
+	movea.l	a0,a3
+	adda.l	r3d_va,a0
+	adda.l	r3d_vb,a3
+	tst.b	r3d_same			; (another floor: r3d_kick does not use the previous view)
+	bne.s	.cur
+	movea.l	a0,a3
+.cur:	movea.l	a0,a4
+	movea.l	a3,a5
+	bsr.s	.list
+	cmpa.l	a0,a3
+	beq.s	.end
+	movea.l	a3,a4
+	movea.l	a0,a5
+	bsr.s	.list
+.end:	moveq	#R3D_MAXD,d0
+	sub.w	d7,d0
+	add.w	d0,d0
+	move.l	d0,Q3_ND*4(a1)
+	movem.l	(a7)+,d0-d7/a0-a6
+	rts
+
+.list:	move.w	(a4),d6				; doors of a4; a5 = the other view
+	lea	DV_REC(a4),a6
+	bra	.next
+.door:	bsr	r3d_dopen
+	bne.s	.put
+	cmpa.l	a3,a4				; in the two views: done with the current one
+	bne.s	.put
+	cmpa.l	a0,a3
+	bne	.skip
+.put:	cmpi.w	#$80,d2				; open: both halves are inside the walls
+	bcc.s	.skip
+	subq.w	#1,d7
+	bmi.s	.full
+	; the coordinate that varies: half 1 = d3, d3 + d4, half 2 = d3 + d4 + d5, + d4 (the game's order of
+	; the corners: the texture is the right way round from both sides). d0 = the other one
+	movem.w	(a6),d0/d3
+	move.w	Q3_CAMX*4+2(a1),d1
+	tst.w	4(a6)
+	beq.s	.ax
+	exg	d0,d3
+	move.w	Q3_CAMY*4+2(a1),d1
+.ax:	addi.w	#$80,d0
+	cmp.w	d0,d1
+	scs	d1				; seen from the lower side
+	move.w	#$80,d4
+	move.w	d2,d5
+	add.w	d5,d5
+	tst.w	4(a6)
+	beq.s	.xs
+	not.b	d1
+.xs:	tst.b	d1
+	beq.s	.back
+	sub.w	d2,d3
+	bra.s	.h1
+.back:	addi.w	#$100,d3
+	add.w	d2,d3
+	neg.w	d4
+	neg.w	d5
+.h1:	moveq	#2,d2				; flags of the first half
+.half:	moveq	#0,d1
+	bsr.s	.point
+	add.w	d4,d3
+	bsr.s	.point
+	add.w	d5,d3
+	move.w	d2,d1				; slope 0, flags
+	move.l	d1,(a2)+
+	clr.l	(a2)+
+	move.l	DV_TEX(a4),(a2)+
+	move.l	DV_TEX+4(a4),(a2)+
+	move.l	DV_TEX+8(a4),(a2)+
+	move.l	DV_TEX+12(a4),(a2)+
+	addq.w	#2,d2
+	cmpi.w	#4,d2
+	beq.s	.half
+.skip:	addq.l	#8,a6
+.next:	dbf	d6,.door
+	rts
+.full:	moveq	#0,d7
+	rts
+.point:	tst.w	4(a6)
+	bne.s	.py
+	move.w	d0,(a2)+
+	move.w	d3,(a2)+
+	rts
+.py:	move.w	d3,(a2)+
+	move.w	d0,(a2)+
+	rts
+
+; r3d_dt = VBlanks since the current view, 64 at most. Uses d0.
+r3d_doort:
+	move.l	jag_vbl,d0
+	sub.l	r3d_tcur,d0
+	cmpi.l	#64,d0
+	bls.s	.ok
+	moveq	#64,d0
+.ok:	move.w	d0,r3d_dt
+	rts
+
+; opening of door a6 (of a view) at the time r3d_dt -> d2: from the one it has among the doors a5 of the
+; other view to its own, at a constant speed (the game's steps last 4 to 8 VBlanks: following them, the door
+; slid by jerks). Z clear if a5 does not have it: its own. Uses d0, d1.
+DOOR_V		equ	5			; per VBlank: $80 in 26 (the game: 4 steps of 5 VBlanks at best)
+r3d_dopen:
+	move.l	a5,-(a7)
+	move.w	6(a6),d2
+	move.l	(a6),d1
+	move.w	(a5),d0
+	lea	DV_REC(a5),a5
+	bra.s	.dn
+.df:	cmp.l	(a5),d1
+	beq.s	.both
+	addq.l	#8,a5
+.dn:	dbf	d0,.df
+	bra.s	.ret
+.both:	move.w	r3d_dt,d1
+	mulu	#DOOR_V,d1
+	move.w	6(a5),d0
+	sub.w	d0,d2				; way to go
+	bpl.s	.open
+	neg.w	d1
+	cmp.w	d1,d2
+	bge.s	.there
+	bra.s	.part
+.open:	cmp.w	d1,d2
+	ble.s	.there
+.part:	move.w	d1,d2
+	st	r3d_dmove
+.there:	add.w	d0,d2
+	moveq	#0,d0
+.ret:	movea.l	(a7)+,a5
+	tst.w	d0
+	rts
 
 ; VBlank, 3D program loaded (frame_start): a frame now if the GPU is idle (first one the GPU
 ; missed, if any), else queued if none is
@@ -1176,28 +1433,72 @@ tex_get:
 ;---------------------------------------------------------------------------- sprite cache
 ; Object sprites (enemies, items: 32 x 32, 16 byte columns of 32 rows, two pixels per byte, in
 ; the cartridge's MD ROM) are drawn from a copy smoothed x2 by Scale2x (32 byte columns of 64
-; rows, same format), made when a graphics address is first seen and kept in SPR_NSLOT slots of
-; 2 KB (SPR_CACHE; the one used longest ago is replaced).
+; rows, same format), kept in SPR_NSLOT slots of 2 KB (SPR_CACHE; the one used longest ago is
+; replaced). Smoothing takes 3-4 VBlanks: a new graphic is shown as it is first (raw copy, in a slot
+; of its own) and smoothed piece by piece in the waiting time (spr_step), so that the game never stops
+; for it, for instance when a door opens on an enemy.
+; Owner of a slot (spr_src): graphics address, + 1 raw copy, 0 free, SPR_BUSY being made.
+SPR_BUSY	equ	2
 spr_init:
 	lea	spr_src,a0
 	moveq	#SPR_NSLOT-1,d0
 .c:	clr.l	(a0)+
 	dbf	d0,.c
+	clr.w	spr_wcol
 	rts
 
-; a1 = graphics -> a1 = its smoothed copy. Saves everything else.
+; a1 = graphics -> a1 = its copy, + 1 if it is the raw one (the GPU looks at it). Saves everything else.
 spr_get:
-	movem.l	d0-d7/a0/a2-a4,-(a7)
+	movem.l	d0-d6/a0/a2-a4,-(a7)
 	move.l	a1,d0
+	bsr.s	spr_find
+	beq.s	.hit
+	addq.l	#1,d0
+	bsr.s	spr_find
+	beq.s	.hit
+	bsr.s	spr_new
+	movem.l	d0/d2,-(a7)
+	moveq	#512/32-1,d0
+.cp:	movem.l	(a1)+,d1-d6/a2-a3
+	movem.l	d1-d6/a2-a3,(a4)
+	lea	32(a4),a4
+	dbf	d0,.cp
+	movem.l	(a7)+,d0/d2
+.hit:	bsr.s	spr_slot
+	andi.w	#1,d0
+	lea	(a4,d0.w),a1
+	movem.l	(a7)+,d0-d6/a0/a2-a4
+	rts
+
+; slot of owner d0 -> d2, Z clear if there is none. Uses a0.
+spr_find:
 	lea	spr_src,a0
-	moveq	#SPR_NSLOT-1,d1
-.f:	cmp.l	(a0)+,d0
-	dbeq	d1,.f
-	bne.s	.miss
 	moveq	#SPR_NSLOT-1,d2
-	sub.w	d1,d2				; slot
-	bra	.hit
-.miss:	lea	spr_src,a0			; a free slot, else the one used longest ago
+.f:	cmp.l	(a0)+,d0
+	dbeq	d2,.f
+	bne.s	.ret
+	neg.w	d2
+	addi.w	#SPR_NSLOT-1,d2
+	cmp.w	d2,d2
+.ret:	rts
+
+; slot d2 is used now -> a4 = its address. Uses d5.
+spr_slot:
+	move.w	d2,d5
+	add.w	d5,d5
+	lea	spr_stamp,a4
+	move.w	r3d_views,(a4,d5.w)
+	moveq	#0,d5
+	move.w	d2,d5
+	lsl.l	#8,d5
+	lsl.l	#3,d5
+	movea.l	d5,a4
+	adda.l	#SPR_CACHE,a4
+	rts
+
+; a slot for owner d0: a free one, else the one used longest ago -> d2, a4 (spr_slot). Uses d1, d3-d6, a0, a2.
+spr_new:
+	lea	spr_src,a0
 	lea	spr_stamp,a2
 	moveq	#0,d1				; slot
 	moveq	#0,d2				; oldest so far
@@ -1217,113 +1518,159 @@ spr_get:
 .sn:	addq.w	#1,d1
 	cmpi.w	#SPR_NSLOT,d1
 	blt.s	.sl
-	bra.s	.cv
+	bra.s	.got
 .free:	move.w	d1,d2
-.cv:	move.w	d2,d5
+.got:	move.w	d2,d5
 	lsl.w	#2,d5
-	move.l	d0,(a0,d5.w)			; owner
-	move.l	d2,-(a7)
-	moveq	#0,d5
-	move.w	d2,d5
-	moveq	#11,d6
-	lsl.l	d6,d5
-	movea.l	d5,a4
-	adda.l	#SPR_CACHE,a4			; destination
+	move.l	d0,(a0,d5.w)
+	bra.s	spr_slot
+
+; one piece (less than a VBlank) of the smoothing of a graphic that the last view showed raw.
+; (spr_idle: nothing more to do until there is another view)
+spr_step:
+	movem.l	d0-d7/a0-a4,-(a7)
+	move.w	spr_wcol,d7
+	bne.s	.cols
+	lea	spr_src,a1
+	lea	spr_stamp,a3
+	move.w	r3d_views,d4
+	subq.w	#1,d4
+	moveq	#0,d1				; slot
+.ss:	move.l	(a1)+,d0
+	cmp.w	(a3)+,d4
+	bne.s	.no
+	bclr	#0,d0
+	beq.s	.no
+	bsr	spr_find			; (done since)
+	bne.s	.raw
+.no:	addq.w	#1,d1
+	cmpi.w	#SPR_NSLOT,d1
+	bne.s	.ss
+	move.w	r3d_views,spr_idle
+	bra.s	.ret
+.raw:	move.l	d0,spr_wkey
+	move.w	d1,d2
+	bsr	spr_slot
+	movea.l	a4,a1
+	moveq	#SPR_BUSY,d0
+	bsr	spr_new
+	move.w	d2,spr_wslot
+	bsr.s	spr_unpack
+	move.w	#32,spr_wcol
+	bra.s	.ret
+.cols:	move.w	spr_wslot,d2
+	bsr	spr_slot
+	moveq	#32,d0
+	sub.w	d7,d0				; column
+	lea	spr_grid+35,a2
+	move.w	d0,d1
+	mulu	#34,d1
+	adda.w	d1,a2
+	lsl.w	#6,d0
+	adda.w	d0,a4
+	moveq	#8-1,d7
 	bsr	spr_s2x
-	addq.w	#1,spr_nconv
-	move.l	(a7)+,d2
-.hit:	lea	spr_stamp,a2
-	move.w	d2,d5
-	add.w	d5,d5
-	move.w	r3d_views,(a2,d5.w)
-	moveq	#0,d5
-	move.w	d2,d5
-	moveq	#11,d6
-	lsl.l	d6,d5
-	movea.l	d5,a1
-	adda.l	#SPR_CACHE,a1
-	movem.l	(a7)+,d0-d7/a0/a2-a4
+	subq.w	#8,spr_wcol
+	bne.s	.ret
+	lea	spr_src,a0			; done
+	move.w	spr_wslot,d2
+	lsl.w	#2,d2
+	move.l	spr_wkey,(a0,d2.w)
+	addq.w	#1,spr_nconv			; statistics
+.ret:	movem.l	(a7)+,d0-d7/a0-a4
 	rts
 
-; Scale2x of the sprite at a1 into a4. Pixel p, neighbours a (up), b (right), c (left), d (down):
+; Scale2x, in two parts: spr_unpack, then spr_s2x (d7 + 1 columns, a2 = in the grid, a4 = output).
+; Pixel p, neighbours a (up), b (right), c (left), d (down):
 ; if a = d or b = c the 4 pixels are p; else top-left = a if c = a, top-right = b if a = b,
 ; bottom-left = c if d = c, bottom-right = d if b = d (p otherwise): the rule of Scale2x once
-; a <> d and b <> c are known. The sprite is unpacked first into spr_grid (34 x 34 bytes, its
-; border repeated). Output byte (column x, row 2y / 2y + 1) = the two pixels from source pixel
-; (x, y). Uses d0-d7, a1-a4.
-spr_s2x:
-	lea	spr_grid+35,a2			; (x + 1, y + 1)
+; a <> d and b <> c are known. The sprite is unpacked first into spr_grid: 34 columns of 34 bytes (the
+; border repeated), a pixel in both halves of its byte. Output byte (column x, row 2y / 2y + 1) = the two
+; pixels from source pixel (x, y). Use d0-d7, a1-a4.
+spr_unpack:					; a1 = sprite
+	lea	spr_grid+35,a2
 	moveq	#16-1,d7			; byte columns
 .uc:	moveq	#32-1,d6			; rows
-	movea.l	a2,a3
 .ur:	move.b	(a1)+,d0
+	beq.s	.zero
 	move.b	d0,d1
-	lsr.b	#4,d0
-	andi.b	#15,d1
-	move.b	d0,(a3)
-	move.b	d1,1(a3)
-	lea	34(a3),a3
+	lsr.b	#4,d1
+	move.b	d0,d2
+	andi.b	#$F0,d2
+	or.b	d2,d1
+	move.b	d1,(a2)+
+	eor.b	d2,d0
+	move.b	d0,d1
+	lsl.b	#4,d1
+	or.b	d1,d0
+	move.b	d0,33(a2)
 	dbf	d6,.ur
-	addq.l	#2,a2
+	bra.s	.un
+.zero:	move.b	d0,(a2)+
+	move.b	d0,33(a2)
+	dbf	d6,.ur
+.un:	lea	34*2-32(a2),a2
 	dbf	d7,.uc
-	lea	spr_grid,a2			; border: rows 0 and 33, then columns 0 and 33
+	lea	spr_grid,a2			; border: columns 0 and 33, then rows 0 and 33
 	moveq	#34-1,d7
-.br:	move.b	34(a2),(a2)
+.bc:	move.b	34(a2),(a2)
 	move.b	34*32(a2),34*33(a2)
 	addq.l	#1,a2
-	dbf	d7,.br
+	dbf	d7,.bc
 	lea	spr_grid,a2
 	moveq	#34-1,d7
-.bc:	move.b	1(a2),(a2)
+.br:	move.b	1(a2),(a2)
 	move.b	32(a2),33(a2)
 	lea	34(a2),a2
-	dbf	d7,.bc
-	lea	spr_grid+35,a2			; scale: output byte column x = source column x
-	moveq	#32-1,d7
-.xc:	movea.l	a2,a3
+	dbf	d7,.br
+	rts
+
+spr_s2x:					; output byte column x = source column x
+.xc:	lea	-1(a2),a3
+	move.b	(a3)+,d1			; a
+	move.b	(a3)+,d0			; p
 	moveq	#32-1,d6
-.y:	move.b	(a3),d0				; p
-	move.b	-34(a3),d1			; a
-	move.b	34(a3),d4			; d
+.y:	move.b	(a3)+,d4			; d
 	cmp.b	d1,d4
 	beq.s	.same
-	move.b	-1(a3),d3			; c
-	move.b	1(a3),d2			; b
+	move.b	-34-2(a3),d3			; c
+	move.b	34-2(a3),d2			; b
 	cmp.b	d2,d3
 	beq.s	.same
-	move.b	d0,d5				; top: (c = a ? a : p) << 4 | (a = b ? b : p)
-	cmp.b	d1,d3
-	bne.s	.t0
-	move.b	d1,d5
-.t0:	lsl.b	#4,d5
+	moveq	#$0F,d5				; top: (c = a ? a : p) high | (a = b ? b : p) low
 	cmp.b	d1,d2
 	beq.s	.t1
-	or.b	d0,d5
+	and.b	d0,d5
 	bra.s	.t2
-.t1:	or.b	d2,d5
-.t2:	move.b	d5,(a4)+
-	move.b	d0,d5				; bottom: (d = c ? c : p) << 4 | (b = d ? d : p)
-	cmp.b	d4,d3
-	bne.s	.t3
-	move.b	d3,d5
-.t3:	lsl.b	#4,d5
+.t1:	and.b	d2,d5
+.t2:	cmp.b	d1,d3
+	beq.s	.t3
+	move.b	d0,d1
+.t3:	andi.b	#$F0,d1
+	or.b	d1,d5
+	move.b	d5,(a4)+
+	moveq	#$0F,d5				; bottom: (d = c ? c : p) high | (b = d ? d : p) low
 	cmp.b	d2,d4
 	beq.s	.t4
-	or.b	d0,d5
+	and.b	d0,d5
 	bra.s	.t5
-.t4:	or.b	d4,d5
-.t5:	move.b	d5,(a4)+
-	lea	34(a3),a3
+.t4:	and.b	d4,d5
+.t5:	cmp.b	d4,d3
+	beq.s	.t6
+	move.b	d0,d3
+.t6:	andi.b	#$F0,d3
+	or.b	d3,d5
+	move.b	d5,(a4)+
+	move.b	d0,d1
+	move.b	d4,d0
 	dbf	d6,.y
 	bra.s	.nx
-.same:	move.b	d0,d5				; the 4 pixels: p
-	lsl.b	#4,d5
-	or.b	d0,d5
-	move.b	d5,(a4)+
-	move.b	d5,(a4)+
-	lea	34(a3),a3
+.same:	move.b	d0,(a4)+			; the 4 pixels: p
+	move.b	d0,(a4)+
+	move.b	d0,d1
+	move.b	d4,d0
 	dbf	d6,.y
-.nx:	addq.l	#1,a2
+.nx:	lea	34(a2),a2
 	dbf	d7,.xc
 	rts
 
@@ -1356,3 +1703,5 @@ Q3_NF2		equ	14
 Q3_BG		equ	15
 Q3_SPR		equ	20
 Q3_NSPR		equ	21
+Q3_DOORS	equ	25
+Q3_ND		equ	26

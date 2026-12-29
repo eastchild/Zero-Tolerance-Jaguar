@@ -46,6 +46,10 @@ HOOKS = {
     0x00BB00: "ray_view2",
     0x00BB28: "ray_view1",
     0x009226: "ray_spec",           # special cell: its routine
+    0x00AD90: "r3d_door_x",         # doors, closed and moving: recorded once, drawn between two steps
+    0x00AE2E: "r3d_door_x",
+    0x00AF62: "r3d_door_y",
+    0x00B000: "r3d_door_y",
     0x00EDA0: "r3d_sprite",         # object sprite (scaled columns, z-tested): record it
 }
 
