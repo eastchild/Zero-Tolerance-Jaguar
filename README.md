@@ -79,7 +79,7 @@ steps shown by the border colour, speed measurements, and an error code if the g
 - `tools/emucheck.py`: the ROM in jagrun ([jaguar-tools](https://github.com/budfolk/jaguar-tools)), NTSC
   and PAL, from random RAM, and in Virtual Jaguar (`--game`: up to the 3D view).
 - `tools/r3dcheck.py`: plays the 44 levels and compares the 3D pictures with a reference renderer
-  written in Python (about ten minutes).
+  written in Python; also a door, a lift and the end of a zone (about ten minutes).
 - `tools/viewcheck.py`: the walls and objects found by `src/raywalk.s` compared with those of the
   original code, on random views of 16 levels (three minutes, then under one; needs `unicorn`).
 - `tools/weapcheck.py`: every weapon has its own picture and reaches the bottom of the view, also when
@@ -181,7 +181,7 @@ plante.
 - `tools/emucheck.py` : la ROM dans jagrun ([jaguar-tools](https://github.com/budfolk/jaguar-tools)), en NTSC
   et en PAL, avec une RAM aléatoire, et dans Virtual Jaguar (`--game` : jusqu'à la vue 3D).
 - `tools/r3dcheck.py` : joue les 44 niveaux et compare les images 3D à un rendu de référence écrit en Python
-  (environ dix minutes).
+  ; aussi une porte, un ascenseur et une fin de zone (environ dix minutes).
 - `tools/viewcheck.py` : les murs et objets trouvés par `src/raywalk.s` comparés à ceux du code d'origine,
   sur des vues au hasard de 16 niveaux (trois minutes, puis moins d'une ; demande `unicorn`).
 - `tools/weapcheck.py` : chaque arme a sa propre image et touche le bas de la vue, aussi en marchant ; la

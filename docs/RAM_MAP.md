@@ -26,6 +26,9 @@ Adresses de code = ROM Mega Drive. Statut : **v** vérifié (dump/trace), **h** 
 | $00481A-$0048A6 | tracé de colonne déroulé (entrée calculée, écrit 1 octet tous les 4) | v |
 | $00AD8C / $AF5E, $00AE2E / $B000 | porte fermée, porte qui bouge (plan x / plan y au milieu de la case) | v |
 | $00B25E, $00B35C | ouvre une porte (le joueur entre dans sa case) ; fait avancer les portes ouvertes | v |
+| $00D5CE / $9D72 | ouverture (entrée d'un ascenseur ou d'un escalier) : peint seulement au-dessus et au-dessous | v |
+| $00B7EC / $B862, $00B8FC | trajet entre deux étages (hauteur ± 4 par pas) ; changement d'étage à ± 64 | v |
+| $01F610 / $1F62C / $1F66C | effacent CRAM, VRAM ; envoient des tuiles (écrans 2D) | v |
 | $00E816 | bornage position joueur ($0500-$1B00) puis traitement de la case courante | h |
 
 ## RAM
@@ -44,6 +47,10 @@ Adresses de code = ROM Mega Drive. Statut : **v** vérifié (dump/trace), **h** 
 | `-$71DA(a6)` | w | phase du balancement en marchant (+ vitesse à chaque tour) ; décalages `-$71D8` (x) et `-$71D6` (y), table `$ECA0` | v |
 | `-$6FCA(a6)` | 5×2 w | cases de l'inventaire : objet, munitions ; `-$6FB0` : arme montrée, `-$6FAF` : arme à prendre, `-$6FA8` : arme descendue (0 à $20) | v |
 | `-$6E92(a6)` | w | hauteur dans un escalier (-64 à 64), retirée de `-$71E6` pendant le tracé de la vue | v |
+| `-$6E90(a6)` | w | trajet entre deux étages : ± 1 en route, ± 2 arrivé, 0 sinon | v |
+| `-$6FD8(a6)` | w | étage | v |
+| `-$6E66(a6)` | w | fond de la pièce ; 0 : couleur 1 autour d'une ouverture | v |
+| `-$58DE(a6)` | w | 1 : fin de zone | v |
 | `-$6E8E(a6)` | 2 o | hauteur ajoutée à chaque bout du mur tracé (signés ; escaliers) | v |
 | `-$6FB6(a6)` | 5 o | ordre des cases de l'inventaire ; la première est en service (C les fait tourner) | v |
 | `-$6FDC(a6)` | l | **pointeur de la carte** 32×32 octets (ligne = 32 octets) | v |

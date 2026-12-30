@@ -1,16 +1,20 @@
 ; Zero Tolerance (Jaguar) - GPU program for the 3D view (loaded in place of gpu.s in 3D mode).
 ;
 ; Commands (G_CMD / G_ARG, local RAM longs at fixed addresses, see mem.inc):
-;   1  OLP := G_ARG (word-swapped)        3  render the 3D view, parameter block at G_ARG
+;   3  render the 3D view, parameter block at G_ARG
 ;   9  stop (the GPU clears its own GO bit, rule 4)
 ; After a frame: G_DONE := its frame buffer; if G_QARG holds a queued parameter block, that frame
 ; starts at once (see g3_fend).
 ;
 ; 3D view: the face lists recorded by r3d.s (world corners, texture, shade) are projected with
 ; the camera, clipped (near plane, 90 degree frustum); each screen column keeps its nearest
-; solid face and its nearest see-through face (pass 1). The background (ceiling and floor
-; colours) is filled by the blitter. Pass 2 draws the walls, each screen column at its own
-; height (blitter), and the see-through faces over them; pass 3 the sprites.
+; solid face and its nearest opening (pass 1). The background (ceiling and floor colours) is
+; filled by the blitter. Pass 2 draws the walls, each screen column at its own height (blitter),
+; within the opening in front of them; pass 3 the sprites.
+; Openings (entrances of stairs and lifts, the game's $D5CE) have no texture: they hide what is
+; above and below them, with the background, or with colour 1 seen from inside (flags bit 3). The
+; walls of stairs and lifts also have colour 1 above and below them (same bit). Those of a lift stay at
+; the height of the player (bit 4: not the camera's, which slides between two steps of the game).
 ; A texture column is first expanded into local RAM (g3_buf: one long per texel, its colour
 ; twice), so that the row loops read no main RAM. Pixel 0 is transparent: the sky is another
 ; object of the display list, under this frame (r3d.s sky_op).
@@ -62,16 +66,7 @@ g3_idle:
 	cmpq	#0,r0
 	jr	eq,.wt
 	nop
-	cmpq	#1,r0
-	jr	ne,.n1
-	nop
-	load	(r14+1),r1
-	movei	#OLP,r2
-	store	r1,(r2)
-	movei	#g3_done,r0
-	jump	t,(r0)
-	nop
-.n1:	cmpq	#9,r0
+	cmpq	#9,r0
 	jr	ne,.n9
 	nop
 	moveq	#0,r0
@@ -269,17 +264,17 @@ face:
 	move	r4,r26				; L2
 	moveq	#1,r27				; u2 = 128 * 16
 	shlq	#11,r27
-	; texture (the record's copy of the descriptor: 8 strip numbers at +16), slope, layer
+	; texture (the record's copy of the descriptor: 8 strip numbers at +16), flags, layer
 	move	r15,r28
-	addqt	#8,r28				; descriptor address
-	loadw	(r15),r0			; slope
 	addqt	#2,r15
-	cmpq	#0,r0
-	jr	eq,.nosh
-	nop
-	bset	#0,r28				; bit 0: sloped (descriptor addresses are even)
-.nosh:	loadw	(r15),r0			; flags
+	addqt	#8,r28				; descriptor address (a long)
+	loadw	(r15),r0			; flags
+	moveq	#3,r2
+	move	r0,r1
 	addqt	#22,r15				; next face (records of 32 bytes)
+	shrq	#3,r1				; bits 3, 4 -> 0, 1 of the address
+	and	r2,r1
+	or	r1,r28
 	moveq	#4,r24				; half of a door: 2 = first half of the texture (u2 = 1024),
 	moveq	#2,r1				; 4 = second one (u1 = 1024)
 	and	r0,r24
@@ -289,7 +284,7 @@ face:
 	sub	r1,r27
 	moveq	#1,r1
 	and	r1,r0
-	shlq	#4,r0				; layer offset in the column entry: 0 solid, 16 see-through
+	shlq	#4,r0				; layer offset in the column entry: 0 solid, 16 opening
 	moveta	r0,r0				; r0'
 	; near plane
 	movei	#clip,r8
@@ -510,7 +505,7 @@ list_end:
 ; registers kept: r14 texture column buffer used last, r18, r25 what it holds (left, right pixel;
 ; r14', r18', r25', other bank: the other buffer), r16 texel bank, r19 B_CMD, r20 x, r21 columns
 ; left, r22 the column's entries, r24 the frame, r27 1: the next column is drawn already, r28
-; expand's mask, r13' height of the eye
+; expand's mask, r13' height of the eye, r8', r9' first row and end of the part of the column to draw
 pass2:
 	load	(r14+Q_CAMH),r20
 	load	(r14+Q_COLS),r22
@@ -526,8 +521,12 @@ pass2:
 	moveq	#1,r0
 	shlq	#16,r0
 	store	r0,(r15+13)			; A2_STEP: one row down
+	movei	#g3_pal+4,r1
 	movei	#SCR_W,r21
+	load	(r1),r1
 	movei	#g3_buf,r14
+	store	r1,(r15+26)			; B_PATD: colour 1 (fill)
+	store	r1,(r15+27)
 	movei	#$3C3C3C3C,r28
 	movei	#g3_buf2,r0
 	moveq	#1,r18
@@ -536,29 +535,48 @@ pass2:
 	moveta	r18,r18
 	moveq	#0,r27
 column:
-	load	(r22),r1			; iz (0: nothing)
 	move	r22,r15
-	moveq	#0,r26				; solid: the blitter
 	cmpq	#0,r27
-	movei	#wall,r0
-	jr	ne,.see
+	movei	#.next,r8
+	jump	ne,(r8)
 	moveq	#0,r27
+	load	(r15),r3			; iz of the wall (0: nothing)
+	load	(r15+4),r1			; of the opening
+	moveq	#0,r26				; 1: there is one
+	moveta	r26,r8
+	movei	#SCR_H,r0
+	movei	#.wall,r7
 	cmpq	#0,r1
-	jr	eq,.see
+	jump	eq,(r7)
+	moveta	r0,r9
+	cmp	r1,r3				; wall - opening
+	jump	pl,(r7)
 	nop
-	move	pc,r31
-	jump	t,(r0)
-	addq	#6,r31
-.see:	; see-through layer, where it is nearer than the solid one
-	move	r22,r15
-	nop
-	load	(r15),r3
-	load	(r15+4),r1
-	addqt	#16,r15
-	cmp	r1,r3				; solid - see-through
-	movei	#wall,r0
-	jr	pl,.next
 	moveq	#1,r26
+	movei	#geom,r9
+	addqt	#16,r15
+	move	pc,r29
+	jump	t,(r9)
+	addq	#6,r29
+	btst	#0,r3
+	jr	eq,.nof
+	nop
+	movei	#fill,r9
+	move	pc,r29
+	jump	t,(r9)
+	addq	#6,r29
+.nof:	movei	#.next,r8
+	cmpq	#1,r6
+	jump	mi,(r8)				; out of sight
+	moveta	r10,r8
+	add	r10,r6
+	move	r22,r15
+	moveta	r6,r9
+.wall:	load	(r15),r1
+	movei	#wall,r0
+	cmpq	#0,r1
+	jr	eq,.next
+	nop
 	move	pc,r31
 	jump	t,(r0)
 	addq	#6,r31
@@ -785,8 +803,43 @@ nexts:	addqt	#16,r22
 	jump	t,(r0)
 	nop
 
-; wall: column r20 of one layer. r1 = iz (> 0), r15 = its entry, r26 = 0 opaque, 1 texel 0 transparent.
-; Opaque, x even: the next column with it if possible (r27 = 1).
+; fill: colour 1 in column r20 above and below what geom found (r10, r6), from row r8' to r9'.
+; Return (r29). Uses r0-r2, r4, r5, r7, r15.
+fill:
+	movei	#A1_BASE,r15
+	movei	#PIXEL16|WID320|$60000,r5
+	movefa	r8,r1				; first row
+	moveq	#0,r4
+	cmpq	#1,r6
+	jr	pl,.part
+	move	r10,r2
+.low:	movefa	r9,r2				; second part (out of sight: all the rows)
+	moveq	#1,r4
+.part:	sub	r1,r2				; rows
+	movei	#.no,r7
+	jump	eq,(r7)
+	nop
+	BWAIT
+	move	r1,r0
+	store	r5,(r15+10)			; A2_FLAGS
+	store	r5,(r15+1)			; A1_FLAGS too: left in phrase mode by the background, only one
+	shlq	#16,r0				; row was filled
+	bset	#16,r2
+	or	r20,r0
+	store	r2,(r15+15)			; B_COUNT
+	store	r0,(r15+12)			; A2_PIXEL
+	movei	#$10800,r0			; PATDSEL, to A2
+	store	r0,(r19)
+.no:	cmpq	#0,r4
+	move	r10,r1
+	jump	ne,(r29)
+	add	r6,r1
+	movei	#.low,r7
+	jump	t,(r7)
+	nop
+
+; wall: column r20. r1 = iz (> 0), r15 = its entry, r26 = 1: an opening in front of it.
+; None and x even: the next column with it if possible (r27 = 1).
 ; Return (r31). Uses r0-r13, r15, r17, r23, r29, r30, r2', r6', r10', r17'.
 wall:
 	moveq	#0,r12				; 1: the next column's rows are known
@@ -797,7 +850,10 @@ wall:
 	jump	ne,(r9)
 	nop
 	load	(r15+8),r0			; its iz (0: too far from ours)
+	load	(r15+12),r7
 	move	r1,r5
+	cmpq	#0,r7				; an opening there
+	jump	ne,(r9)
 	movei	#1024/5,r7
 	sub	r0,r5
 	abs	r5
@@ -814,13 +870,23 @@ wall:
 	moveta	r6,r6
 	moveta	r10,r10
 	moveta	r17,r17
+	btst	#0,r3
+	jr	ne,.one				; (filled around: alone)
 	movefa	r2,r1
 	moveq	#1,r12
 .one:	movei	#geom,r9
 	move	pc,r29
 	jump	t,(r9)
 	addq	#6,r29
-	cmpq	#0,r6
+	btst	#0,r3
+	jr	eq,.nof
+	nop
+	movei	#fill,r7
+	move	pc,r29
+	jump	t,(r7)
+	addq	#6,r29
+	moveq	#0,r12
+.nof:	cmpq	#0,r6
 	jump	mi,(r31)
 	nop
 	jump	eq,(r31)
@@ -919,10 +985,7 @@ wall:
 	jump	t,(r7)
 	addq	#6,r13
 .have:	BWAIT					; (r19)
-	movei	#.trans,r1
-	cmpq	#0,r26
 	movei	#A1_BASE,r15
-	jump	ne,(r1)
 	move	r20,r7
 	movei	#PIXEL16|WID320|$70000,r4
 	movei	#PIXEL16|WID320|$60000,r5
@@ -955,32 +1018,12 @@ wall:
 	movei	#$01800801,r0
 	jump	t,(r31)
 	store	r0,(r19)
-.trans:	; texels one by one, over what is there: tcolw (v in longs, r6 = the row above the first)
-	move	r6,r7
-	movei	#SCR_W*2,r6
-	mult	r6,r10
-	move	r6,r19
-	move	r20,r6
-	shlq	#1,r6
-	add	r10,r6
-	add	r24,r6
-	sub	r19,r6
-	move	r23,r13
-	shrq	#1,r13
-	shrq	#1,r12
-	move	r13,r0
-	movei	#tcolw,r9
-	move	pc,r29
-	jump	t,(r9)
-	addq	#6,r29
-	movei	#B_CMD,r19
-	jump	t,(r31)
-	nop
 
 ; geom: rows and texture column of an entry r15, iz r1 (> 0).
 ; Height h = 20480/depth = iz*5 / 1024 (original rows x 1.25: same scale as the 2-pixel-wide original
 ; columns x 2.5), centred on the view when the eye is halfway up (else h * H / 64 rows lower, H = the
-; eye's height + the wall's own at this texture column if it is sloped: descriptor bit 0).
+; eye's height + the wall's own at this texture column if it may have one: descriptor bit 0; the
+; wall's own only: bit 1).
 ; A pixel shows the texel at its centre. Far walls: one texel of 2 or 4 is enough (r9: 1, 2).
 ; -> r6 rows (<= 0: none), r10 first row, r11 h * 1024, r8 from the top to the centre of the first
 ; row (x 64), r9, r17 the texels: upper strip column << 14, r9 << 13, lower strip column >> 5 (offsets
@@ -1000,11 +1043,16 @@ geom:
 	nop
 	move	r0,r2
 .u:	movefa	r13,r5				; H * 16
-	btst	#0,r3
-	jr	eq,.flat
+	btst	#1,r3
+	jr	eq,.cam
 	move	r3,r4
-	subq	#5,r4				; + e1 + (e2 - e1) * column / 256 (words before the
-	load	(r4),r4				; descriptor)
+	moveq	#0,r5
+.cam:	btst	#0,r3
+	jr	eq,.flat
+	shrq	#2,r4
+	subq	#1,r4				; + e1 + (e2 - e1) * column / 256 (words before the
+	shlq	#2,r4				; descriptor)
+	load	(r4),r4
 	move	r4,r9
 	shlq	#16,r9
 	sharq	#16,r4
@@ -1033,10 +1081,12 @@ geom:
 	move	r7,r10
 	sharq	#10,r6				; the row after the last one
 	sharq	#10,r10				; the first row whose centre is in the wall
+	movefa	r8,r0
+	cmp	r0,r10
 	jr	pl,.top
 	nop
-	moveq	#0,r10
-.top:	movei	#SCR_H,r0
+	move	r0,r10
+.top:	movefa	r9,r0
 	cmp	r0,r6
 	jr	mi,.bot
 	nop
@@ -1059,6 +1109,7 @@ geom:
 	move	r2,r0
 	bclr	#0,r1
 	shrq	#6,r0				; strip pair 0..3
+	bclr	#1,r1
 	movei	#63,r5
 	shlq	#2,r0
 	and	r2,r5

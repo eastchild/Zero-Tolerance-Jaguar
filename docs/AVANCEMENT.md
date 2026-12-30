@@ -879,6 +879,47 @@ Le jeu fait avancer une porte d'un quart de case par pas (12 par seconde) : quat
 faisait disparaître des murs près des portes (corrigé avant livraison).  
 Programme GPU : 3 840 octets, 3 936 en version diag (limite 4 064).
 
+## 2026-12-30 — transition entre les niveaux
+
+Comparaison image par image avec la Mega Drive (MAME) : ascenseurs, escaliers, fin de zone, mort d'un commando, carte.
+Le jeu n'a pas d'écran de chargement entre deux étages : l'animation est le trajet lui-même, dans une cabine fermée.
+
+**Ascenseurs et escaliers** (`r3d.s` `r3d_face`, `r3d_face_see` ; `gpu3d.s` `column`, `fill`). Sur Jaguar, un faux mur
+« DOCKBRIDGE » bouchait l'entrée, le ciel et le sol se voyaient autour de la cabine, et celle-ci tremblait.
+- La routine `$D5CE` ne trace pas un mur transparent mais une **ouverture** : elle peint seulement au-dessus et
+  au-dessous, avec la couleur 1 (bleu nuit) ou le fond de la pièce. Les murs en pente (escaliers, cabine) ont aussi la
+  couleur 1 au-dessus et au-dessous. En regardant derrière soi, on voit donc l'étage s'éloigner, puis tout devient bleu
+  nuit, puis le nouvel étage arrive.
+- Les murs de la cabine montent avec le joueur : leur hauteur ne dépend plus de la caméra, interpolée entre deux pas du jeu
+  (ils tremblaient de 4 à 5 lignes).
+
+**Écrans noirs**, comptés en trames de la fin du fondu à l'image suivante (Mega Drive : environ 20) :
+
+| | avant | maintenant |
+|---|---|---|
+| fin de zone | 235 | 45 |
+| mort d'un commando, jusqu'aux dossiers | environ 230 | environ 45 |
+| retour en jeu avec le commando suivant | 195 | 70 |
+
+Le jeu efface et remplit la mémoire vidéo mot par mot, et chaque mot passait par l'émulation du VDP. C'est maintenant une
+copie directe (`vdp.s` `vram_zero`, `vram_tiles`), par blocs de 256 octets avec leurs marques, interruptions masquées : sans
+cela, une image commencée entre les deux montre d'anciennes tuiles. La graine aléatoire (`$A3C`, 10 000 lectures du
+compteur de lignes) lit aussi les registres directement.
+
+**Vue 3D qui restait affichée** quelques trames avec les couleurs de l'écran suivant (silhouette noire de l'arme à la mort, faux
+ciel à l'ouverture de la carte en zone 2) : `r3d_off` la coupe dès que le jeu quitte la 3D.
+
+**Ciel au début d'un niveau** : il se remplissait d'une colonne par pas de jeu, soit plus de 10 s en zones 2 et 3. Les
+attentes du fondu d'ouverture servent maintenant à le construire (`r3d_fade`), en commençant devant le joueur.
+
+**Contrôles** : `r3dcheck.py` prend un ascenseur (cabine immobile, étages cachés au changement) et mesure le noir d'une fin de
+zone. `check2d.py` atteint maintenant la carte ; son modèle mélangeait mal 3 pixels de tuiles retournées (corrigé, le jeu
+avait raison).
+
+**Restes** : au changement d'étage, quelques lignes du haut peuvent prendre une image trop tôt la couleur du nouveau
+plafond. Les messages du tableau de bord d'origine (« FLOOR NOT SECURED », nom de l'étage) ne sont pas affichés.
+Programme GPU : 3 968 octets, 4 064 en version diag : **la limite est atteinte**.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

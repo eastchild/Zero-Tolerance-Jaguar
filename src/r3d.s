@@ -12,7 +12,8 @@
 ; Height of the eye: H = -$71E6 (jump > 0, crouch < 0, hits, stairs: -$6E92 taken off). A wall h
 ; rows high is drawn h * H / 64 rows lower, as the game does ($D202); the sprites come with it.
 ; Face record (32 bytes): x1,y1,x2,y2 (world 8.8; texture u=0 at corner 1), slope (-$6E8E: not 0
-; if its ends are at other heights, stairs), flags (bit 0 see-through, bits 8-15 -$6E66), heights
+; if its ends are at other heights, stairs and lifts), flags (bit 0 opening, 1 and 2 half of a door, 3
+; colour 1 above and below it, 4 wall of a lift: its heights are not added to H), heights
 ; to add to H at corners 1 and 2 (the two signed bytes of the slope), the descriptor's 8 strip
 ; numbers as they were for this view (the game animates some descriptors: blinking lamps; the
 ; GPU must not read them live while the game changes them), turned into texture cache slots.
@@ -72,8 +73,15 @@ r3d_begin:
 
 ; jump target replacing $CD06 (inside $CCB6, after clipping and the early exits)
 r3d_face:
-	moveq	#0,d6				; kind 0: solid
-	bsr	r3d_rec
+	moveq	#0,d6
+	move.w	A6B-$6E8E,d5			; stairs, lift
+	beq.s	.flat
+	moveq	#8,d6
+	sub.b	A6B-$6E91,d5			; lift: twice $6E92 (its low byte) | 1, so that its walls follow
+	subq.b	#1,d5				; the player ($9862)
+	bne.s	.flat
+	moveq	#8+16,d6
+.flat:	bsr	r3d_rec
 	; what $CCB6 does for the ray loop: rightmost column covered
 	move.w	A6B-$7198,d5
 	sub.w	A6B-$719C,d5
@@ -86,13 +94,15 @@ r3d_face:
 	move.w	d5,ray_end
 .ret:	rts
 
-; jump target replacing $D60A (see-through faces)
+; jump target replacing $D60A (entrance of stairs or of a lift): what is above and below the opening is
+; the background if the player is outside (-$6E66 not 0), else colour 1. (After the rays: $9D72)
 r3d_face_see:
-	move.w	A6B-$6E66,d6
-	lsl.w	#8,d6
-	ori.w	#1,d6
-	bsr	r3d_rec
-	rts
+	clr.w	A6B-$6E8E			; (left by the last ray)
+	moveq	#1,d6
+	tst.w	A6B-$6E66
+	bne	r3d_rec
+	moveq	#9,d6
+	bra	r3d_rec
 
 ; jump targets replacing $AD90, $AE2E (door in the plane x = middle of its cell), $AF62, $B000 (y = middle),
 ; closed or moving: recorded once per view. The game moves a door by a quarter of a cell per step: its two
@@ -253,11 +263,18 @@ r3d_rec:
 	move.w	d6,(a5)+
 	move.b	A6B-$6E8E,d5
 	ext.w	d5
+	btst	#4,d6
+	beq.s	.e1
+	add.w	A6B-$71E6,d5			; (both corners at the same height)
 	move.w	d5,(a5)+
+	bra.s	.e2
+.e1:	move.w	d5,(a5)+
 	move.b	A6B-$6E8D,d5
 	ext.w	d5
-	move.w	d5,(a5)+
+.e2:	move.w	d5,(a5)+
 	move.w	A6B-$71E6,r3d_camh		; (in the stairs, changed after r3d_begin)
+	btst	#0,d6				; an opening has no texture
+	bne.s	.full
 	move.l	a4,-(a7)
 	movea.l	A6B-$7190,a4			; texture descriptor (Jaguar address): its strips now
 	move.l	(a4)+,(a5)+
@@ -459,11 +476,7 @@ r3d_pace:
 	tst.w	r3d_alive
 	beq.s	.wt
 	st	r3d_hold			; (our own work: up to 25 VBlanks for a whole HUD)
-	tst.w	r3d_skyreq
-	beq.s	.sk
-	clr.w	r3d_skyreq
-	bsr	sky_start
-	addq.w	#1,r3d_nsky			; statistics
+	bsr	sky_ask
 .sk:	tst.w	r3d_skycnt
 	beq.s	.hud
 	bsr	sky_col
@@ -503,6 +516,17 @@ r3d_pace:
 .go:	move.l	jag_vbl,r3d_tick
 	move.w	(a7)+,sr
 	move.l	(a7)+,d0
+	rts
+
+; the fade in of a level ($1C76) waits for the next VBlank, some 30 times: time to build the sky. Uses d0.
+r3d_fade:
+	bsr	sky_ask
+	move.w	A6B-$8000,d0
+.wt:	tst.w	r3d_skycnt
+	beq.s	.nx
+	bsr	sky_col
+.nx:	cmp.w	A6B-$8000,d0
+	beq.s	.wt
 	rts
 
 ; in the game loop's waits for a VBlank ("until the count is no longer d0"): no wait in the 3D view,
@@ -1128,7 +1152,12 @@ md_rgb16:
 ; reaches them). Once per level (r3d_end asks), one cell column at a time (sky_col) in the free
 ; time of r3d_pace, starting with the columns in front of the player.
 
-; start a rebuild
+; start a rebuild if one is asked
+sky_ask:
+	tst.w	r3d_skyreq
+	beq.s	sky_ret
+	clr.w	r3d_skyreq
+	addq.w	#1,r3d_nsky			; statistics
 sky_start:
 	movem.l	d0-d1/a1,-(a7)
 	clr.w	r3d_skycnt
@@ -1148,6 +1177,7 @@ sky_start:
 	move.w	d0,r3d_skycx
 	move.w	#SKY_W/8,r3d_skycnt
 .done:	movem.l	(a7)+,d0-d1/a1
+sky_ret:
 	rts
 
 SKY_DUP		equ	SKY_W/2			; where a row's first columns are repeated

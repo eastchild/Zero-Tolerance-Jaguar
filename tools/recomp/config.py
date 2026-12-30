@@ -37,7 +37,7 @@ EXTRA_EDGES = {}
 HOOKS = {
     # (both before the wait for the transfer of the view buffer, which is not used any more)
     0x00CCF2: "r3d_face",           # $CCB6 wall segment, after clipping: record, skip drawing
-    0x00D60A: "r3d_face_see",       # $D5CE see-through segment (grids, windows): same
+    0x00D60A: "r3d_face_see",       # $D5CE opening (entrance of stairs, of a lift): same
     0x007F92: "r3d_skip",           # background fill of empty columns: not needed
     0x00BFA2: "ray_xpyp",           # rays through the map, one per quadrant (raywalk.s): same result, faster
     0x00C19E: "ray_xpym",
@@ -76,12 +76,16 @@ PRE = {
     0x001A48: ["sf\tr3d_hold", "clr.w\tr3d_alive"],              # black: 2D from now on
     # its three waits for a VBlank before it sets the scroll values: not needed in the 3D view
     **{a: ["jsr\tr3d_nowait"] for a in (0x0014BA, 0x001520, 0x0015EC)},
+    0x002CF4: ["jsr\tr3d_off"],                                  # map: display off
     0x058978: ["jsr\tsave_pw"],                                  # password made: EEPROM (save.s)
     0x0006DA: ["jsr\tsave_restore"],                             # init done: saved password back
     # sound init command: 14 bytes sent in 6 parts, interrupts open in between (snd.s snd_vbl)
     0x0C5D36: ["st\tsnd_part"],
     0x0C5D66: ["sf\tsnd_part"],
 }
+
+# loops "move.l (a0)+,VDP data / dbf d7": title (2), files (3), end of zone, level start (5), map (3)
+VDP_COPY = (0x01D0D6, 0x01D0EA, 0x0C65CC, 0x0C65EA, 0x0C6644, 0x0CAAA2, 0x002B20, 0x002B44, 0x002B64, 0x002BCE, 0x002BEC, 0x002D4E, 0x002D6C, 0x002D8A)
 
 # Instructions replaced by literal lines: {MD address: [lines]}
 REPLACE = {
@@ -91,6 +95,17 @@ REPLACE = {
     0x0C5C5C: ["move.l\t(a0)+,(a1)+"],
     0x0C5C62: ["clr.l\t(a1)+"],
     0x0C5C66: ["cmpa.l\t#z80ram+$2000,a1"],
+    # fade in of a level: its waits for a VBlank are used to build the sky
+    0x001C76: ["jsr\tr3d_fade"],
+    # 2D screens: VRAM cleared (32768 words through the HAL: 3 s of black), then their tiles (vdp.s)
+    0x01F636: ["jsr\tvram_zero"], 0x01F63A: [";"], 0x01F642: [";"],
+    0x01F68C: ["jsr\tvram_tiles"], 0x01F692: [";"],
+    **{a: ["exg\td1,d7", "jsr\tvram_tiles", "exg\td1,d7"] for a in VDP_COPY}, **{a + 6: [";"] for a in VDP_COPY},
+    0x001FEC: ["lsl.w\t#3,d6", "addq.w\t#7,d6", "exg\td1,d6", "jsr\tvram_tiles", "exg\td1,d6"],  # d6 + 1 tiles
+    **{a: [";"] for a in (0x001FF2, 0x001FF8, 0x001FFE, 0x002004, 0x00200A, 0x002010, 0x002016, 0x00201C)},
+    # random seed: 10000 readings of the H / V counters (40 VBlanks through the HAL)
+    0x000A48: ["move.w\tVC,d1", "lsl.w\t#8,d1", "add.w\tHC,d1"],
+    0x0009E8: ["jsr\tvram_zero"], 0x0009EC: [";"], 0x0009F6: [";"],     # start, back to the title
     # interrupts masked for long (DMA queue, background rows, sound command): the display's part of the
     # VBlank must still run, only the game's waits (main.s vbl_isr)
     **{a: ["st\tgm_mask"] for a in (0x0007AE, 0x001528, 0x00D796)},

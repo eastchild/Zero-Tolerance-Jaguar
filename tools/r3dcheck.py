@@ -8,7 +8,9 @@ end of a frame, its parameter block, face lists, textures and sprites are read, 
 again in floating point and compared: a pixel is wrong if its colour is nowhere in the reference within
 1 pixel (a wider margin hides stairs along the walls). A frame passes with less than 1 % of them.
 Pictures of the worst frame per level (GPU | reference | wrong pixels): work/r3dcheck/.
-First, a door of level 0 is opened and closed: it must slide, one copy of each half, without a jump.
+At the same time, on level 0: a door is opened and closed (it must slide, one copy of each half, without a
+jump), a lift is taken (walls still for the player, floors hidden when the level changes), a zone is ended
+(short black).
 """
 import argparse
 import json
@@ -38,7 +40,7 @@ def sdiv(a, b):
 
 
 def render(rd):
-    """rd(address, length) -> bytes. The frame of the block at G_ARG: the GPU's, ours, faces, see-through columns, sprites"""
+    """rd(address, length) -> bytes. The frame of the block at G_ARG: the GPU's, ours, faces, columns with an opening, sprites"""
     long = lambda ad, n=1: np.frombuffer(rd(ad, 4 * n), ">u4").astype(np.int64)
     word = lambda ad, n: np.frombuffer(rd(ad, 2 * n), ">i2").astype(np.int64)
     q = [int(x) for x in long(int(long(G_ARG)[0]), 27)]
@@ -52,7 +54,7 @@ def render(rd):
             break
         ref[y:y + rows] = col & 0xFFFF
         y, ad = y + rows, ad + 8
-    cols = [[(0, 0, None)] * W, [(0, 0, None)] * W]                         # solid, see-through: iz, uz, face
+    cols = [[(0, 0, None)] * W, [(0, 0, None)] * W]                         # solid, opening: iz, uz, face
     nfaces = nsee = 0
     for ad, n in ((q[1], q[2]), (q[13], q[14]), (q[25], q[26])):            # two views, doors
         recs = word(ad, 16 * n).reshape(n, 16) if n else []
@@ -87,26 +89,29 @@ def render(rd):
             tex[slot] = np.frombuffer(rd(q[8] + slot * 4096, 4096), "u1").reshape(64, 64) & 15
         return tex[slot]
 
-    for layer in (0, 1):
-        for x in range(W):
+    for x in range(W):
+        y0, y1 = 0, H                                                       # rows the wall can use
+        for layer in (1, 0):
             iz, uz, r = cols[layer][x]
             if not iz or (layer and iz <= cols[0][x][0]):
                 continue
             nsee += layer
             h = max(1, iz * 5 / 1024)
             u = min(255, max(0, int(uz / iz) >> 3))
+            slope = r[6] + (r[7] - r[6]) * u / 256                          # stairs; lift: not from the eye
+            top = 100 - h / 2 + h * ((0 if r[5] & 16 else eye / 16) + slope) / 64
+            a, b = (min(y1, max(y0, round(v))) for v in (top, max(top + 1, top + h)))
+            if r[5] & 8:                                                    # colour 1 above and below it
+                ref[y0:a, x] = ref[b:y1, x] = pal[1]
+            if layer:
+                y0, y1 = a, b
+                continue
             up, lo = r[8 + (u >> 6) * 2], r[9 + (u >> 6) * 2]
             column = np.concatenate((strip(up)[u & 63], strip(lo)[u & 63]))
-            slope = r[6] + (r[7] - r[6]) * u / 256 if r[4] else 0           # stairs
-            top = 100 - h / 2 + h * (eye / 16 + slope) / 64
-            ys = np.arange(max(0, round(top)), min(H, max(round(top) + 1, round(top + h))))
+            ys = np.arange(a, b)
             v = np.clip((ys + .5 - top) * 128 / h, 0, 127).astype(int)
             v = v & ~3 | 2 if h < 32 else v | (h < 64)                      # far: one texel of 4 or 2 (expand4, 2)
-            c = column[v]
-            v = pal[c]
-            if layer:
-                ys, v = ys[c != 0], v[c != 0]
-            ref[ys, x] = v
+            ref[ys, x] = pal[column[v]]
     for i in range(q[21]):                                                  # sprites
         x, yy, w, h, z, fl = (int(v) for v in word(q[20] + 16 * i, 6))
         ad = int(long(q[20] + 16 * i + 12)[0])                              # odd: not smoothed yet, 32 x 32
@@ -194,7 +199,7 @@ def door(rom, mapfile):
     for off, v in ((0x7214, 5 * 256 + 100), (0x7212, 7 * 256 + 128), (0x71FC, east), (0x7200, 256), (0x71FE, 0)):
         c("write %X %04X" % (A6 - off, v))
     gaps, bad = [], []
-    c("run 20")
+    c("run 40")                                                             # (the view follows in a few frames)
     for i in range(110):
         c("pad " + ("down" if 256 in gaps else "none" if any(gaps) else "up"))  # (backwards: the door is still in view)
         c("run 1")                                                          # (another frame than the last one)
@@ -223,6 +228,75 @@ def door(rom, mapfile):
     if max(map(abs, steps)) >= 64:                                          # (64: the game's step, both halves)
         bad.append("jumps: %s" % gaps)
     print("door: %d positions between closed and open%s" % (len(set(gaps)) - 2, "".join("; " + b for b in bad)))
+    return bad
+
+
+def lift(rom, mapfile):
+    """The lift of level 0: its walls stay still for the player; looking back, frames as the reference, the floors
+    hidden (one colour) when the level changes"""
+    s, fend = symbols(mapfile), frame_end(mapfile)
+    p, c, rd = start(rom, s, 0)
+    word = lambda off: struct.unpack(">h", rd(A6 - off, 2))[0]
+
+    def put(y, sin, cos):
+        a = next(a for a in range(512) if rd(0x8124 + a * 4, 4) == struct.pack(">2h", sin, cos))
+        for off, v in ((0x7214, 0xF80), (0x7212, y), (0x71FC, a), (0x7200, sin), (0x71FE, cos)):
+            c("write %X %04X" % (A6 - off, v & 0xFFFF))
+        c("run 40")                                                         # (the view follows in a few frames)
+
+    put(0x580, 0, -256)
+    c("pad up")
+    for _ in range(60):
+        if abs(word(0x6E90)) == 1:
+            break
+        c("run 3")
+    c("run 6")
+    c("pad none")
+    put(0x480, 0, -256)
+    bad, first, moved, worst, hidden, level = [], None, 0, 0, False, word(0x6FD8)
+    for i in range(48):
+        c("run 5")
+        c("until gpu %X 60" % fend)
+        if abs(word(0x6E90)) != 1:
+            break
+        fb, ref = render(rd)[:2]
+        if i < 6:
+            first = fb if first is None else first
+            moved = max(moved, compare(fb, first).mean() * 100)             # (they trembled 4 rows: over 20 %)
+        elif i == 6:
+            put(0x4C0, 0, 256)
+        else:
+            worst = max(worst, compare(fb, ref).mean() * 100)
+            hidden |= len(set(fb[20:180, 160].tolist())) == 1
+    if i < 12 or word(0x6FD8) == level:
+        bad.append("no ride")
+    if moved >= 1:
+        bad.append("the walls move: %.2f %%" % moved)
+    if worst >= 1 or not hidden:
+        bad.append("looking back: worst %.2f %%, floors %shidden" % (worst, "" if hidden else "not "))
+    p.kill()
+    print("lift: %d frames, worst %.2f %% of the pixels%s" % (i, worst, "".join("; " + b for b in bad)))
+    return bad
+
+
+def zone_end(rom, mapfile):
+    """End of a zone: VBlanks of black between the fade out and the next screen (0.7 s; 3.7 s with VRAM cleared
+    through the HAL)"""
+    from PIL import Image
+    p, c, rd = start(rom, symbols(mapfile), 0)
+    f = os.path.join(OUT, "zone_end.png")
+    c("write %X 0001" % (A6 - 0x58DE))
+    c("run 60")
+    n = 0
+    while n < 300:
+        c("shot " + f)
+        if Image.open(f).convert("L").crop((0, 60, 320, 200)).getextrema()[1] > 24:                    # (rows above: figures of a DIAG build)
+            break
+        c("run 5")
+        n += 5
+    p.kill()
+    bad = not 0 < n < 80
+    print("end of zone: black for %d VBlanks%s" % (n, " (WRONG)" if bad else ""))
     return bad
 
 
@@ -258,7 +332,7 @@ def play(rom, mapfile, level, frames):
     fatal = num("fatal_code", 4)
     p.kill()
     picture(*worst[2:], os.path.join(OUT, "level%d.png" % level))
-    print("level %d: %d frames, %d wrong, worst %.2f %% of the pixels (frame %d), %d sprites, %d see-through columns%s" % (
+    print("level %d: %d frames, %d wrong, worst %.2f %% of the pixels (frame %d), %d sprites, %d columns with an opening%s" % (
         level, done, nbad, worst[0], worst[1], nspr, nsee, ", FATAL %08X" % fatal if fatal else ""))
     return nfaces and not nbad and not fatal     # (no face: nothing was compared)
 
@@ -277,10 +351,10 @@ def main():
     one = lambda x: subprocess.run([sys.executable, __file__, "--rom", a.rom, "--map", a.map, "--frames", str(a.frames),
                                     "--levels", str(x)]).returncode
     with ThreadPoolExecutor(4) as pool:                                     # (an emulator per level: one per core)
-        d = pool.submit(door, os.path.abspath(a.rom), os.path.abspath(a.map))
+        d = [pool.submit(f, os.path.abspath(a.rom), os.path.abspath(a.map)) for f in (door, lift, zone_end)]
         bad = sum(r != 0 for r in pool.map(one, lv))
     print("3D frames against the reference:", "OK" if not bad else "%d level(s) DIFFER" % bad)
-    sys.exit(bool(bad or d.result()))
+    sys.exit(bool(bad or any([x.result() for x in d])))
 
 
 if __name__ == "__main__":

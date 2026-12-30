@@ -95,6 +95,88 @@ hal_vdpd_l:
 	move.w	(a7)+,sr
 	rts
 
+; the game leaves the 3D view for a 2D screen (VRAM cleared, or display off for the map): the view would
+; stay a few VBlanks with the colours of that screen. Nothing shown until its first frame.
+r3d_off:
+	clr.w	r3d_alive
+	cmpi.w	#1,disp_mode
+	bne.s	.n3
+	move.w	#2,disp_mode
+	move.w	#0,BG
+.n3:	rts
+
+; $1F62C, $9E8 (recomp/config.py REPLACE), before every 2D screen: VRAM cleared, address already 0 and step 2.
+; Word by word through hal_vdpd_w: 3 s of black. Ends as the loop: address back to 0, d0.w = -1.
+vram_zero:
+	bsr	r3d_off
+	movem.l	d1-d3/a0,-(a7)
+	lea	VRAM,a0
+	moveq	#0,d1				; as vram_tiles: 256 bytes, then their marks
+	move.l	#256,d2
+	moveq	#0,d3
+.blk:	move.w	sr,-(a7)
+	ori.w	#$0700,sr
+	moveq	#256/16-1,d0
+.z:	move.l	d3,(a0)+
+	move.l	d3,(a0)+
+	move.l	d3,(a0)+
+	move.l	d3,(a0)+
+	dbf	d0,.z
+	bsr	vram_mark
+	move.w	(a7)+,sr
+	add.w	d2,d1
+	bne.s	.blk
+	moveq	#-1,d0
+	movem.l	(a7)+,d1-d3/a0
+	rts
+
+; Tiles of the 2D screens (REPLACE): d1.w + 1 longs from a0 to VRAM.
+; Ends as the loop: a0 advanced, d1.w = -1.
+vram_tiles:
+	movem.l	d2/a1,-(a7)
+	tst.w	vdp_fastw			; as hal_vdpd_l; step 2, and not past the end of VRAM:
+	beq.s	.one				; or one by one
+	btst	#0,vdp_wptr+3
+	bne.s	.one
+	cmpi.w	#2,vdp_inc
+	bne.s	.one
+	moveq	#0,d2
+	move.w	d1,d2
+	addq.l	#1,d2
+	lsl.l	#2,d2				; bytes
+	add.w	vdp_wptr+2,d2
+	bcs.s	.one
+	; 256 bytes at a time with the interrupts masked: a frame started between the data and its marks
+	; would draw the new tiles as the old ones
+.blk:	move.w	sr,-(a7)
+	ori.w	#$0700,sr
+	movea.l	vdp_wptr,a1
+	move.l	d1,-(a7)
+	cmpi.w	#64-1,d1
+	bls.s	.last
+	moveq	#64-1,d1
+.last:	moveq	#1,d2
+	add.w	d1,d2
+	add.w	d2,d2
+	add.w	d2,d2				; bytes
+.c:	move.l	(a0)+,(a1)+
+	dbf	d1,.c
+	moveq	#0,d1
+	move.w	vdp_wptr+2,d1
+	bsr	vram_mark
+	add.w	d2,vdp_wptr+2
+	move.l	(a7)+,d1
+	move.w	(a7)+,sr
+	subi.w	#64,d1
+	bcc.s	.blk
+.end:	move.w	#-1,d1
+	movem.l	(a7)+,d2/a1
+	rts
+.one:	move.l	(a0)+,hal_val
+	bsr	hal_vdpd_l
+	dbf	d1,.one
+	bra.s	.end
+
 ; title screen (recomp/config.py REPLACE), at every frame: 8 "move.l (a0)+,(a4)" to CRAM. As
 ; hal_vdpd_l, but a0 advanced.
 vdp_cram8:

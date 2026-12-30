@@ -56,12 +56,12 @@ def ref(vram, regs, vsram):
         fx, fy = np.where(e & 0x800, 7 - (px & 7), px & 7), np.where(e & 0x1000, 7 - (py & 7), py & 7)
         b = v[((e & 0x7FF) * 32 + fy * 4 + fx // 2) & 0xFFFF]
         n = np.where(fx & 1, b & 15, b >> 4)
-        other = {k: mixed(np.stack((v[k * 32:k * 32 + 32] >> 4, v[k * 32:k * 32 + 32] & 15), 1).reshape(8, 8))
-                 for k in np.unique(e & 0x7FF)}
-        o = np.zeros((0x800, 8, 8), int)
-        for k, m in other.items():
-            o[k] = m
-        pal, o = ((e >> 13) & 3) * 16, o[e & 0x7FF, fy, fx]
+        o = np.zeros((0x1000, 8, 8), int)
+        for k in np.unique(e & 0xFFF):              # (mixed as drawn: after the horizontal flip)
+            b = v[(k & 0x7FF) * 32:][:32]
+            flip = np.s_[:, ::-1 if k & 0x800 else 1]
+            o[k] = mixed(np.stack((b >> 4, b & 15), 1).reshape(8, 8)[flip])[flip]
+        pal, o = ((e >> 13) & 3) * 16, o[e & 0xFFF, fy, fx]
         layers.append((n, pal + n + np.where(o > 0, (pal + o) * 64, 0), e >> 15))
     spr = [np.zeros((h, w), int) for _ in range(3)]
     sat = (regs[5] & (0x7E if w == 320 else 0x7F)) << 9

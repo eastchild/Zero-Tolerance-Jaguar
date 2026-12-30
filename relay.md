@@ -5,10 +5,8 @@ Quand un point est fini : le cocher ici et le décrire dans `docs/AVANCEMENT.md`
 
 - [x] **1. Ouverture des portes plus fluide** : fait le 2026-12-29 (`docs/AVANCEMENT.md`, « ouverture des portes »).
 
-- [ ] **2. Transition entre les niveaux** (il manque sans doute une animation)
-  - D'abord : enregistrer la même transition sur Mega Drive (MAME) et sur Jaguar, et comparer image par image.
-  - Où : `src/r3d.s` (`r3d_hold`), `tools/recomp/config.py` (fondus autour de la boucle de jeu, `$1A44` = fin de zone).
-  - À tester : changement de niveau, fin de zone, mort d'un commando.
+- [x] **2. Transition entre les niveaux** : fait le 2026-12-30 (`docs/AVANCEMENT.md`, « transition entre les niveaux »).
+  - Pas fait, à décider : afficher les messages du tableau de bord d'origine (« FLOOR NOT SECURED », nom de l'étage).
 
 - [ ] **3. Résolution du jeu**, surtout les parties 3D
   - État actuel : vue 3D en 320 × 200, 16 bits (`src/mem.inc`) ; écrans 2D en 320 × 224, 8 bits (`src/main.s`).

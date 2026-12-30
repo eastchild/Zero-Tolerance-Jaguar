@@ -159,7 +159,10 @@ frame_flip3d:
 	cmp.l	fb_shown,d0
 	beq.s	.nd
 	move.l	d0,fb_shown
+	tst.w	r3d_alive			; 3D over (vdp.s r3d_off): not shown again
+	beq.s	.over
 	move.w	#1,disp_mode
+.over:
 	st	op_inval
 	addq.w	#1,frames_done
 	.if	ZT_DIAG
