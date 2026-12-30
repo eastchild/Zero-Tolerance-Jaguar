@@ -51,8 +51,9 @@ EXT_EA		equ	256
 EXT_DT		equ	512
 EG_N		equ	64			; samples per envelope tick (tools/dsptab.py EG_N): a block
 BLK		equ	EG_N			; samples mixed at a time (mixbuf: 2 blocks)
-DAC_SH		equ	6			; DAC sample (-128..127) << DAC_SH: as loud as an FM channel at
-						; full level (dsptab.py FM_MAX), as on the YM2612
+DAC_MUL		equ	71			; DAC sample (-128..127) * DAC_MUL: as loud as an FM channel at
+						; full level (64: dsptab.py FM_MAX), + 0.9 dB for the output
+						; step of the YM2612 (FM_STEP), measured on the game's voices
 ATT_MAX		equ	$3FF0000
 FM_STEP		equ	256			; the YM2612's converter at zero: 8 steps of 9 bits (dsptab.py FM_MAX)
 
@@ -622,7 +623,7 @@ eg_tick:
 	movei	#.ch,r16
 	movei	#.st,r17
 	movei	#.n1,r18
-	movei	#.a0,r19
+	movei	#.ai,r19
 	movei	#.am,r7
 .ch:	load	(r14+OP_STAGE),r1
 	load	(r14+OP_ATT),r2
@@ -659,6 +660,18 @@ eg_tick:
 	nop
 .a0:	moveq	#0,r2				; the top: decay 1
 	jump	t,(r17)
+	moveq	#2,r1
+.ai:	load	(r14+OP_TL),r3			; at once: the block starts at the top (the phase is at 0:
+	moveq	#0,r2				; no click) and decays already. A ramp up would make the
+	movei	#63,r4				; short effects last 3 ms more, and louder
+	and	r3,r4
+	shlq	#2,r4
+	movei	#dsp_exp,r6
+	add	r4,r6
+	load	(r6),r6
+	shrq	#6,r3
+	sh	r3,r6
+	store	r6,(r14+OP_AMP)
 	moveq	#2,r1
 .n1:	cmpq	#2,r1
 	jr	ne,.n2
@@ -1085,8 +1098,11 @@ mix:
 	movei	#.fm,r0
 .fm:	load	(r26),r8
 	load	(r4),r9
-	move	r8,r3
+	shlq	#2,r8				; the channel clipped at 14 bits, as in the chip: loud effects
+	sat16s	r8				; add up to 4 operators
 	addqt	#4,r26
+	sharq	#2,r8
+	move	r8,r3
 	addq	#1,r3				; (-1 is a rounded 0)
 	add	r8,r9
 	sharq	#31,r3
@@ -1200,6 +1216,7 @@ mix:
 	load	(r14+3),r7			; bytes
 	load	(r14+4),r3			; address
 	movei	#128,r6
+	movei	#DAC_MUL,r19
 	move	r16,r4
 	movei	#BLK,r5
 	movei	#.dsl,r18
@@ -1221,7 +1238,7 @@ mix:
 .dp:	add	r3,r8
 	loadb	(r8),r8				; 8-bit unsigned
 	sub	r6,r8
-	shlq	#DAC_SH,r8
+	imult	r19,r8
 	load	(r4),r9
 	add	r8,r9
 	store	r9,(r4)

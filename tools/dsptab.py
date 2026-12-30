@@ -16,8 +16,8 @@ ext.s (in main RAM, read at key on / off and by the frequencies: dsp.s EXT_*):
 import math
 import sys
 
-FM_MAX = 8192                   # an FM channel at full level: as loud as a full DAC sample (dsp.s DAC_SH)
-PSG_MAX = 6560
+FM_MAX = 8192                   # an FM channel at full level: as loud as a full DAC sample (dsp.s DAC_MUL)
+PSG_MAX = 3280                  # half the chip's: it plays 0 or v, the DSP -v or v
 SR = 21867                      # DSP output rate (dsp.s DSP_SR)
 EG_HZ = 53267 / 3               # YM2612 envelope clock
 EG_N = 64                       # samples per envelope tick (dsp.s EG_N)

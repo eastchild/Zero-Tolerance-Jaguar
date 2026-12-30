@@ -90,7 +90,7 @@ steps shown by the border colour, speed measurements, and an error code if the g
 - `tools/hwcheck.py`: rules the real console enforces but emulators do not.
 - `tools/sndeq.py`: two builds of the sound driver give the same writes to the sound chips.
 - `tools/songcheck.py`: the game's 7 songs, each played alone, compared with the Mega Drive in MAME (about
-  a minute; the recordings stay in `work/songs`).
+  a minute; the recordings stay in `work/songs`). `--sounds`: the level of its 155 effects and voices.
 - `tools/perf.py`: speed of the 3D view with the console's timing.
 
 They also need `numpy`, `pillow` and `capstone`. The emulators' paths are set with `JAGRUN`, `VJAG`, `MAME`
@@ -194,7 +194,7 @@ plante.
 - `tools/hwcheck.py` : les règles que la vraie console impose et que les émulateurs ignorent.
 - `tools/sndeq.py` : deux versions du pilote son donnent les mêmes écritures vers les puces sonores.
 - `tools/songcheck.py` : les 7 morceaux du jeu, joués seuls, comparés à la Mega Drive sous MAME (environ une
-  minute ; les enregistrements restent dans `work/songs`).
+  minute ; les enregistrements restent dans `work/songs`). `--sounds` : le niveau de ses 155 bruitages et voix.
 - `tools/perf.py` : vitesse de la vue 3D avec la cadence de la console.
 
 Ils demandent aussi `numpy`, `pillow` et `capstone`. Les chemins des émulateurs se règlent avec `JAGRUN`,

@@ -12,8 +12,10 @@ Quand un point est fini : le cocher ici et le décrire dans `docs/AVANCEMENT.md`
 
 - [x] **4. Musiques** : fait le 2026-12-30, les 7 morceaux comparés à la Mega Drive (`docs/AVANCEMENT.md`, « musiques »).
 
-- [ ] **5. Niveau sonore des bruitages**
-  - D'abord : comparer bruitages, voix et musique avec un enregistrement Mega Drive en combat.
-  - Où : `FM_MAX` et `PSG_MAX` dans `tools/dsptab.py`, `DAC_SH` dans `src/dsp.s` (échantillons). `FM_MAX` et `PSG_MAX`
-    règlent aussi la musique : pour monter les seuls bruitages FM ou PSG, il faut les reconnaître dans le pilote (`src/snd.s`).
-  - Attention à la saturation : la crête mesurée est de 26 059 sur 32 767.
+- [x] **5. Niveau sonore des bruitages et des voix** : fait le 2026-12-30 (`docs/AVANCEMENT.md`, « niveau des bruitages »).
+
+- [ ] **6. Image décalée vers le bas, cas restants** (trouvé le 2026-12-30 pendant les contrôles du son, pas encore corrigé)
+  - Mesuré en jeu simulé, NTSC : 5 trames sur 4 200 avec les sons du point 5, 1 sur 4 200 juste avant ; `emucheck --game`
+    de la version DIAG en signale 2 sur 300, toujours les mêmes.
+  - Cause : les interruptions restent masquées trop longtemps dans `$1566` et `$7EC` (17 à 19 lignes au lieu de 14 au plus).
+  - Piste : `gm_mask` à la place du masque, comme pour `$7AE`, `$1528` et `$D796` (`docs/AVANCEMENT.md`, « image décalée »).

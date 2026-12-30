@@ -976,6 +976,31 @@ aussi. Crête en jeu 11 803 sur 32 767 : aucun écrêtage.
 de sortie, sortie sur 9 bits. **Ce qui reste** : surtout les simplifications du DSP (1,5 à 3,4 dB face à un modèle exact de la puce qui
 reçoit les mêmes écritures). Le filtre passe-bas est gardé tel quel.
 
+## 2026-12-30 — niveau des bruitages et des voix
+
+Les 155 bruitages et voix de la table du jeu (`$C5EB4`) ont été joués un par un sur les deux machines
+(`songcheck.py --sounds`), la musique servant de repère. Écarts avec la Mega Drive :
+
+| | avant | après |
+|---|---|---|
+| voix (92 mesurées), médiane | -0,9 dB | +0,1 dB (toutes entre -0,6 et +1,2) |
+| bruit blanc (sons 21 et 151) | +5,9 dB | -0,1 dB |
+| explosions et gros sons (117, 125) | +3,7 et +6,9 dB | -0,4 et +2,5 dB |
+| clics brefs (101, 102) | +8,3 dB | +5,8 dB |
+| musique, explosions et voix ensemble : échantillons écrêtés | 1,92 % | 0,08 % |
+
+- **Gros sons FM** : la puce écrête chaque voie à 14 bits, le DSP laissait s'ajouter 4 opérateurs. Il écrête maintenant
+  aussi (`dsp.s` `.fm`, `sat16s`) : la sortie sature donc beaucoup moins quand tout joue ensemble.
+- **Attaques immédiates** : le volume montait pendant un bloc (3 ms) avant de redescendre. Il part maintenant du maximum
+  (`eg_tick` `.ai`). Les musiques y gagnent aussi : écart moyen 3,6 → 3,4 dB.
+- **Bruit blanc** : le PSG sort 0 ou v, le DSP -v ou v ; `PSG_MAX` est donc divisé par deux.
+- **Voix** : + 0,9 dB (`DAC_MUL`), l'effet de l'étage de sortie de la puce sur les échantillons.
+- En jeu, crête 13 323 sur 32 767, et toujours un bloc d'avance.
+
+**Ce qui reste** : 43 bruitages sur 59 sont à 1 dB près ; les autres, courts ou très aigus, à 4 dB près, sauf les deux
+clics. Une enveloppe calculée plus souvent que toutes les 3 ms devrait les
+corriger, au prix d'une charge plus forte du DSP : pas essayé.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
@@ -985,5 +1010,4 @@ reçoit les mêmes écritures). Le filtre passe-bas est gardé tel quel.
    surtout le blitter.
 3. Fait (niveaux sans ciel, portrait, textures, sprites et arme lissés ×2).
 4. Fait : couverture des 3 zones, PAL, sauvegarde, son (mélodie FM, PSG, voix DAC). À écouter
-   sur BigPEmu et console : volumes relatifs FM / PSG / DAC (`FM_MAX`, `PSG_MAX`, décalage du
-   DAC), effets sonores en combat.
+   sur BigPEmu et console : volumes relatifs FM / PSG / DAC (`FM_MAX`, `PSG_MAX`, `DAC_MUL`), effets sonores en combat.
