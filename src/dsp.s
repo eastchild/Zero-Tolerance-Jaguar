@@ -54,6 +54,7 @@ BLK		equ	EG_N			; samples mixed at a time (mixbuf: 2 blocks)
 DAC_SH		equ	6			; DAC sample (-128..127) << DAC_SH: as loud as an FM channel at
 						; full level (dsptab.py FM_MAX), as on the YM2612
 ATT_MAX		equ	$3FF0000
+FM_STEP		equ	256			; the YM2612's converter at zero: 8 steps of 9 bits (dsptab.py FM_MAX)
 
 	.dsp
 	.org	D_RAM
@@ -922,8 +923,8 @@ mix:
 	jr	ne,.zsl
 	addqt	#4,r4
 	; FM: the operators in order 1-4, each for the whole block: its sine, its phase moved by the
-	; output of its modulators (modbuf A, B), into the mix, A or B (alg_rt); amplitude ramped
-	; from OP_AMP to OP_AMPT. r12: bits 0 / 1 = something in A / B.
+	; output of its modulators (modbuf A, B), into A or B (alg_rt; at the end B holds the channel);
+	; amplitude ramped from OP_AMP to OP_AMPT. r12: bits 0 / 1 = something in A / B.
 	movei	#op_st,r14
 	movei	#fm_st,r15
 	movei	#dsp_sin,r17
@@ -943,7 +944,7 @@ mix:
 	moveq	#3,r26				; modulated by A (1) or B (2), if there is something
 	and	r19,r26
 	and	r12,r26
-	move	r19,r8				; into the mix (0), A (1), B (2)
+	move	r19,r8				; into A (1), B (2)
 	shrq	#2,r8
 	moveq	#3,r0
 	and	r0,r8
@@ -961,12 +962,8 @@ mix:
 	movei	#.fe,r0
 	jump	t,(r0)
 	add	r2,r1
-.act:	move	r16,r4				; r4: where, r29: what to keep there
-	moveq	#0,r29
+.act:	moveq	#0,r29				; r4: where, r29: what to keep there
 	subq	#1,r29
-	cmpq	#0,r8
-	jr	eq,.dst
-	nop
 	move	r8,r4
 	shlq	#8,r4
 	movei	#modbuf-(BLK*4),r0
@@ -978,7 +975,11 @@ mix:
 	moveq	#0,r29
 .dst:	move	r7,r6
 	sub	r3,r6
-	sharq	#6,r6				; ramp step
+	move	r6,r0				; ramp step, rounded towards 0: down, a slow decay would fall
+	sharq	#31,r0				; by a whole unit per sample
+	shrq	#26,r0
+	add	r0,r6
+	sharq	#6,r6
 	movei	#BLK,r5
 	cmpq	#4,r31				; operator 1: feedback
 	jr	ne,.nfb
@@ -1001,7 +1002,7 @@ mix:
 	load	(r4),r9
 	imult	r3,r8
 	and	r29,r9
-	sharq	#15,r8
+	sharq	#17,r8
 	add	r6,r3
 	add	r8,r9
 	subq	#1,r5
@@ -1027,7 +1028,7 @@ mix:
 	load	(r4),r9
 	imult	r3,r8
 	and	r29,r9
-	sharq	#15,r8
+	sharq	#17,r8
 	add	r6,r3
 	add	r8,r9
 	subq	#1,r5
@@ -1055,7 +1056,7 @@ mix:
 	load	(r4),r9
 	imult	r3,r26
 	and	r29,r9
-	sharq	#15,r26
+	sharq	#17,r26
 	add	r6,r3
 	add	r26,r9
 	subq	#1,r5
@@ -1072,7 +1073,30 @@ mix:
 	movei	#.fo,r0
 	jump	ne,(r0)
 	addqt	#32,r14
-	subq	#1,r28
+	; the channel (B) into the mix, through the YM2612's output stage: its converter jumps by
+	; FM_STEP at zero ("ladder effect"), much of the Mega Drive's sound at low levels
+	btst	#1,r12
+	movei	#.fn,r0
+	jump	eq,(r0)
+	move	r16,r4
+	movei	#modbuf+(BLK*4),r26
+	movei	#BLK,r5
+	movei	#FM_STEP,r6
+	movei	#.fm,r0
+.fm:	load	(r26),r8
+	load	(r4),r9
+	move	r8,r3
+	addqt	#4,r26
+	addq	#1,r3				; (-1 is a rounded 0)
+	add	r8,r9
+	sharq	#31,r3
+	and	r6,r3				; the step below zero only: silence stays 0
+	sub	r3,r9
+	subq	#1,r5
+	store	r9,(r4)
+	jump	ne,(r0)
+	addqt	#4,r4
+.fn:	subq	#1,r28
 	movei	#.fc,r0
 	jump	ne,(r0)
 	addqt	#32,r15
@@ -1289,16 +1313,16 @@ x_irq:	movei	#irq_n,r30
 	.long
 irq_n:		dc.l	0,0,0,0,0,0		; interrupts seen (1: I2S, not counted)
 slot_op:	dc.l	0,2,1,3			; $40 / $44 / $48 / $4C -> operator 1 / 3 / 2 / 4
-; by algorithm, a byte per operator (1 in the low one): modulated by (0 none, 1 A, 2 B) | into (0 the
-; mix, 1 A, 2 B) << 2 | in place of what is there << 4
-alg_rt:		dc.l	$01151514		; 1 > 2 > 3 > 4
-		dc.l	$01150414		; (1 + 2) > 3 > 4
-		dc.l	$01061814		; (1 + (2 > 3)) > 4
-		dc.l	$01041514		; ((1 > 2) + 3) > 4
-		dc.l	$01140114		; (1 > 2) + (3 > 4)
-		dc.l	$01010114		; 1 > (2, 3, 4)
-		dc.l	$00000114		; (1 > 2) + 3 + 4
-		dc.l	0			; 1 + 2 + 3 + 4
+; by algorithm, a byte per operator (1 in the low one): modulated by (0 none, 1 A, 2 B) | into (1 A,
+; 2 B: the output, or on its way) << 2 | in place of what is there << 4
+alg_rt:		dc.l	$19151514		; 1 > 2 > 3 > 4
+		dc.l	$19150414		; (1 + 2) > 3 > 4
+		dc.l	$19061814		; (1 + (2 > 3)) > 4
+		dc.l	$19041514		; ((1 > 2) + 3) > 4
+		dc.l	$09141914		; (1 > 2) + (3 > 4)
+		dc.l	$09091914		; 1 > (2, 3, 4)
+		dc.l	$08081914		; (1 > 2) + 3 + 4
+		dc.l	$08080818		; 1 + 2 + 3 + 4
 isr_on:		dc.l	0			; dsp_main ready (the interrupt mixes)
 	.include "../build/gen/dsp_tab.s"
 	.long

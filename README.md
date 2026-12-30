@@ -33,8 +33,8 @@ The whole game runs from the original Mega Drive ROM.
   the colour in between; everything else is identical to the original.
 - **Sound** (`src/snd.s`, `src/dsp.s`): the game's Z80 sound driver is translated to 68000 code
   (`tools/z80recomp.py`), and the DSP synthesizes the music and sound effects and plays the voices.
-  The DSP models the sound chip's FM channels (4 operators, 8 algorithms, feedback, envelopes), with a
-  slightly softer output.
+  The DSP models the sound chip's FM channels (4 operators, 8 algorithms, feedback, envelopes)
+  and its output converter, with a slightly softer output.
 - **Save** (`src/save.s`): the password of the last completed level is kept in the cartridge EEPROM.
 
 ### Status
@@ -89,6 +89,8 @@ steps shown by the border colour, speed measurements, and an error code if the g
 - `tools/fbcmp.py`: the 2D renderer compared with its reference, line by line, in MAME.
 - `tools/hwcheck.py`: rules the real console enforces but emulators do not.
 - `tools/sndeq.py`: two builds of the sound driver give the same writes to the sound chips.
+- `tools/songcheck.py`: the game's 7 songs, each played alone, compared with the Mega Drive in MAME (about
+  a minute; the recordings stay in `work/songs`).
 - `tools/perf.py`: speed of the 3D view with the console's timing.
 
 They also need `numpy`, `pillow` and `capstone`. The emulators' paths are set with `JAGRUN`, `VJAG`, `MAME`
@@ -133,8 +135,8 @@ Le jeu complet tourne à partir de la ROM Mega Drive d'origine.
   la couleur intermédiaire ; le reste est identique à l'original.
 - **Son** (`src/snd.s`, `src/dsp.s`) : le pilote son Z80 du jeu est traduit en code 68000
   (`tools/z80recomp.py`), et le DSP synthétise la musique et les bruitages et joue les voix. Le DSP
-  reproduit les voix FM de la puce sonore (4 opérateurs, 8 algorithmes, réinjection, enveloppes), avec une
-  sortie un peu adoucie.
+  reproduit les voix FM de la puce sonore (4 opérateurs, 8 algorithmes, réinjection, enveloppes)
+  et son convertisseur de sortie, avec un son un peu adouci.
 - **Sauvegarde** (`src/save.s`) : le mot de passe du dernier niveau terminé est gardé dans l'EEPROM de la
   cartouche.
 
@@ -191,6 +193,8 @@ plante.
 - `tools/fbcmp.py` : le rendu 2D comparé à sa référence, ligne par ligne, dans MAME.
 - `tools/hwcheck.py` : les règles que la vraie console impose et que les émulateurs ignorent.
 - `tools/sndeq.py` : deux versions du pilote son donnent les mêmes écritures vers les puces sonores.
+- `tools/songcheck.py` : les 7 morceaux du jeu, joués seuls, comparés à la Mega Drive sous MAME (environ une
+  minute ; les enregistrements restent dans `work/songs`).
 - `tools/perf.py` : vitesse de la vue 3D avec la cadence de la console.
 
 Ils demandent aussi `numpy`, `pillow` et `capstone`. Les chemins des émulateurs se règlent avec `JAGRUN`,

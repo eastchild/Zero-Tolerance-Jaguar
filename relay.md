@@ -10,10 +10,7 @@ Quand un point est fini : le cocher ici et le décrire dans `docs/AVANCEMENT.md`
 
 - [x] **3. Résolution du jeu** : fait le 2026-12-30, vue 3D en 320 × 224 (`docs/AVANCEMENT.md`, « résolution de la vue 3D »).
 
-- [ ] **4. Musiques : encore améliorer le rendu**
-  - État actuel : FM à 4 opérateurs dans `src/dsp.s` ; écart de timbre de 5,2 dB avec la Mega Drive sur le titre.
-  - Pas encore fait : comparer les musiques des niveaux (seul le titre l'a été).
-  - Outil : `tools/wavcmp.py` (compare deux enregistrements). Charge du DSP : 59 % avec les 24 opérateurs.
+- [x] **4. Musiques** : fait le 2026-12-30, les 7 morceaux comparés à la Mega Drive (`docs/AVANCEMENT.md`, « musiques »).
 
 - [ ] **5. Niveau sonore des bruitages**
   - D'abord : comparer bruitages, voix et musique avec un enregistrement Mega Drive en combat.

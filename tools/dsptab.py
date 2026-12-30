@@ -3,7 +3,7 @@
 usage: python tools/dsptab.py dsp.s ext.s
 dsp.s (in the DSP's RAM):
   dsp_sin   256 longs: sine, +-32767
-  dsp_exp    64 longs: FM channel amplitude for an attenuation t (YM2612 units, 0.09375 dB):
+  dsp_exp    64 longs: FM channel amplitude * 4 for an attenuation t (YM2612 units, 0.09375 dB):
                        dsp_exp[t & 63] >> (t >> 6)
   dsp_psgv   16 longs: PSG amplitude for an attenuation (2 dB per step, 15 = off)
 ext.s (in main RAM, read at key on / off and by the frequencies: dsp.s EXT_*):
@@ -44,7 +44,7 @@ def inc(r):
 def main():
     clocks = EG_N * EG_HZ / SR                  # envelope clocks per tick
     sin = [int(round(32767 * math.sin(2 * math.pi * i / 256))) for i in range(256)]
-    exp = [int(round(FM_MAX * 2 ** (-i / 64))) for i in range(64)]
+    exp = [min(32767, int(round(4 * FM_MAX * 2 ** (-i / 64)))) for i in range(64)]
     eg = [int(round(inc(r) * clocks / (1 << shift(r)) * 65536)) for r in range(64)]
     ea = []
     for r in range(64):

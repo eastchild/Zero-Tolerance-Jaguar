@@ -949,6 +949,33 @@ ciel commence un peu plus haut, sans sortir du haut de son panorama (étages du 
 
 Programme GPU : 3 968 octets, 4 032 en version diag (limite 4 064), après quelques raccourcis pour gagner la place de `loadp`.
 
+## 2026-12-30 — musiques : étage de sortie du YM2612, volumes qui descendent
+
+Les 7 morceaux du jeu ont été enregistrés seuls sur les deux machines (nouvel outil `songcheck.py`). Ils n'utilisent que
+les 6 voix FM : ni PSG, ni échantillons, ni LFO.
+
+- **Étage de sortie** : le convertisseur du YM2612 saute d'un cran au passage par zéro, sur chaque voix (« ladder
+  effect »). Ce défaut de la puce fait une bonne part de sa couleur dans les sons faibles. Un modèle exact de la puce
+  s'écarte de MAME de 1,2 dB avec lui et d'environ 9 dB sans lui. Le DSP l'ajoute maintenant voix par voix (`dsp.s`
+  `FM_STEP`) : les porteuses d'une voix passent donc par le tampon B avant le mélange (`alg_rt`).
+- **Défaut corrigé** : le pas des rampes de volume était arrondi vers le bas. Une descente lente perdait une unité entière
+  par échantillon, puis remontait d'un coup au bloc suivant : un bourdonnement à 342 Hz. Le pas est arrondi vers zéro
+  et les volumes sont 4 fois plus fins (`dsptab.py`).
+
+| morceau | 0 | 1 | 2 | 3 | 5 | 7 | 8 | moyenne |
+|---|---|---|---|---|---|---|---|---|
+| écart avant (dB) | 8,7 | 4,0 | 5,4 | 6,7 | 5,8 | 6,8 | 5,2 | 6,1 |
+| écart après (dB) | 3,9 | 1,8 | 3,9 | 3,7 | 4,6 | 3,9 | 3,2 | 3,6 |
+
+Les 7 morceaux ont maintenant le même volume relatif que sur Mega Drive, à 1 dB près (5 dB avant).
+
+**Charge du DSP** : 6 à 9 % de temps libre en moins ; toujours au moins un bloc (64 échantillons) d'avance, en combat
+aussi. Crête en jeu 11 803 sur 32 767 : aucun écrêtage.
+
+**Essayé sans gain net** (quelques dixièmes de dB) : table de sinus plus longue, enveloppes plus fréquentes, autre fréquence
+de sortie, sortie sur 9 bits. **Ce qui reste** : surtout les simplifications du DSP (1,5 à 3,4 dB face à un modèle exact de la puce qui
+reçoit les mêmes écritures). Le filtre passe-bas est gardé tel quel.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
