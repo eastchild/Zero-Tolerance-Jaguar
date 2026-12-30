@@ -184,7 +184,9 @@ dsp_main:
 	cmp	r4,r3
 	jump	pl,(r22)			; a block ahead already: wait
 	nop
-.go:	loadw	(r11),r26			; ring: the entries written so far
+.go:	loadw	(r13),r12			; samples started: read before the ring, so that the stop
+						; written before a start is applied before it
+	loadw	(r11),r26			; ring: the entries written so far
 .rg:	cmp	r26,r20
 	movei	#.dq,r0
 	jump	eq,(r0)
@@ -201,11 +203,10 @@ dsp_main:
 	and	r5,r20
 	jump	t,(r25)
 	nop
-.dq:	loadw	(r13),r2			; a new DAC sample?
-	cmp	r2,r21
+.dq:	cmp	r12,r21				; a new DAC sample?
 	jr	eq,.nd
 	nop
-	move	r2,r21
+	move	r12,r21
 	movei	#dac_start,r0
 	movei	#.rt2,r24
 	jump	t,(r0)
@@ -265,6 +266,12 @@ apply:
 	nop
 	movei	#dac_en,r0
 	store	r7,(r0)
+	btst	#7,r7				; off: the sample stops
+	jump	ne,(r24)
+	nop
+	moveq	#0,r1
+	movei	#dac_st,r0
+	store	r1,(r0)
 	jump	t,(r24)
 	nop
 .n2b:	movei	#$24,r0				; timer A (DAC rate)
@@ -862,6 +869,11 @@ psg_div:
 
 ; a DAC sample: address, bytes (snd.s snd_dac_start), rate from timer A. Return (r24).
 dac_start:
+	movei	#dac_en,r0			; stopped since
+	load	(r0),r0
+	btst	#7,r0
+	jump	eq,(r24)
+	nop
 	movei	#dac_st,r14
 	load	(r14+5),r0			; (&dac_left: set at the first start)
 	cmpq	#0,r0
@@ -1220,16 +1232,21 @@ mix:
 	move	r16,r4
 	movei	#BLK,r5
 	movei	#.dsl,r18
+	movei	#.dp,r0
 .dsl:	add	r2,r1
 	move	r1,r8
 	shrq	#16,r8
 	cmp	r7,r8				; byte - bytes
-	jr	cs,.dp
+	jump	cs,(r0)
 	nop
 	moveq	#0,r9				; the end: the 68000 calls the driver's end
 	store	r9,(r14)
 	load	(r14+5),r8
 	movei	#.dx,r0
+	loadw	(r13),r7			; (not if it has just started another one)
+	cmp	r7,r21
+	jump	ne,(r0)
+	nop
 	load	(r8),r7			; (hardware bug: an external store must follow a
 	or	r7,r7				; completed external load)
 	store	r9,(r8)				; dac_left := 0

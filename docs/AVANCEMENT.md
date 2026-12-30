@@ -1089,8 +1089,19 @@ la moyenne « après ».) Les plus lentes sont dans la zone 2, où les rayons tr
 
 Contrôles : `sndeq.py` (mêmes écritures au YM2612 et même RAM, 600 et 1 500 VBlanks), `viewcheck.py`, `r3dcheck.py` (44
 niveaux), `weapcheck.py` (nouveau : carte à jour après une marche carte cachée ; l'ancienne ROM échoue), et tous les autres.
-`songcheck.py --sounds` signale le son 156, déjà avec la ROM précédente : il mesure la fin du son d'avant, que la commande
-« tout arrêter » ne coupe pas ici, alors que la Mega Drive la coupe.
+`songcheck.py --sounds` signalait le son 156, déjà avec la ROM précédente : voir ci-dessous.
+
+## 2026-12-30 — voix coupées quand le jeu le demande
+
+Une voix en cours allait toujours jusqu'à son bout, même après la commande « tout arrêter ». Pour la couper, le pilote
+d'origine cesse d'envoyer des échantillons (`$0302`) et éteint la sortie numérique du YM2612 (registre `$2B`). Ici c'est le
+DSP qui joue la voix, et il ne tenait pas compte de `$2B`.
+- `dsp.s` : `$2B` éteint arrête la voix. Le compteur de départs est lu avant l'anneau : un arrêt écrit juste avant un nouveau
+  départ ne peut pas couper la nouvelle voix.
+- `snd.s` `snd_dac_stop` : le 68000 oublie la voix coupée (pas de fin à traiter plus tard).
+
+Contrôles : `songcheck.py --sounds` OK sur les 151 sons (son 156 : +2,6 dB avant, −0,1 après) ; 48 voix coupées ou relancées
+de près au même niveau que sur Mega Drive ; `sndeq.py` identique.
 
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.

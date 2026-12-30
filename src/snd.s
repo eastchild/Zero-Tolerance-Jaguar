@@ -422,4 +422,11 @@ snd_dac_start:
 	movem.l	(a7)+,d4-d6
 	rts
 
+; $0D8C of the driver: a sample cut (its $2B write, just after, stops the DSP). No end ($03CC) to call.
+snd_dac_stop:
+	move.b	d0,$302(a5)
+	sf	snd_dac_busy
+	clr.l	snd_dac_left
+	rts
+
 	.include "../build/gen/zs_code.s"

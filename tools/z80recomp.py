@@ -29,6 +29,7 @@ REPL = {0x14EE: ["jsr\tzs_fmpatch"],       # CALL $15D2 (an instrument's 30 regi
                                             # two thirds of the time of a note (snd.s)
         0x0472: ["jmp\tzs_voices"],         # next voice: by hand, the idle ones are skipped (snd.s)
         0x13F1: ["jsr\tsnd_dac_start"],     # CALL $0310 (first DAC buffer): the DSP starts
+        0x0D8C: ["jsr\tsnd_dac_stop"],      # LD ($0302),A (no more DAC buffers): the DSP stops
         # BIT 0,(IX) with IX = $1B20: the 68000 asks the Z80 to stop reading the ROM (the MD bus
         # is shared). Here the driver runs inside the VBlank, the game could never clear it:
         # read as 0 (Z set)
