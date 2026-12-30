@@ -29,7 +29,6 @@ LMIN_A	equ	$12B400			; 4096 bits
 LMIN_B	equ	$12B600
 LUSE_OFF equ	$800			; + L_MIN: the tiles a plane uses (64 longs, a bit per tile, as
 					; g2_chg): $12BC00 (A), $12BE00 (B); set by render_cell
-LTMP	equ	$12B800			; test build ZT_NODCOMP: one line (320 bytes)
 	; SKEY (mem.inc): sprite cache keys: 80 x (template | first tile, w << 8 | h)
 SCACHE	equ	$12C000			; sprite cache: 80 slots of 32 x 32 pixels (pitch 32), the
 					; sprite at the same index of the list (L1 draws, L2 blits)

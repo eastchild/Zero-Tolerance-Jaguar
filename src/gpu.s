@@ -76,8 +76,8 @@ OV_L5	equ	5
 OV_L6	equ	6
 	.include "gpu2dl.inc"
 
-	.if	ZT_REFTILE|ZT_NOLAYERS		; tile renderer test: no layers (local RAM); or a
-G2_LAYERS	equ	0			; build without them (comparisons)
+	.if	ZT_REFTILE			; tile renderer test: no layers (local RAM)
+G2_LAYERS	equ	0
 	.else
 G2_LAYERS	equ	1			; planes from cached layers when possible (gpu2dl.s)
 	.endif

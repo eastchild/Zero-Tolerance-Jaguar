@@ -77,7 +77,7 @@ lay_compose:
 	subq	#1,r12
 	jump	ne,(r6)
 	nop
-	.if	G2_SPRBLT*(1-ZT_TEST)
+	.if	1-ZT_TEST
 	movei	#.fbf,r1				; scroll per line, 320 columns, low planes: an object
 	load	(r15+P_HSM),r0			; list, no copy (L5)
 	cmpq	#3,r0
@@ -105,11 +105,7 @@ lay_compose:
 	movei	#.nofill,r8
 	load	(r15+P_BG),r0
 	cmpq	#0,r0
-	.if	ZT_FILLALL
-	jump	t,(r7)
-	.else
 	jump	ne,(r7)
-	.endif
 	nop
 	load	(r14+10),r0
 	cmpq	#1,r0
@@ -153,7 +149,6 @@ lay_compose:
 	addq	#6,r28
 	moveq	#1,r13
 .nofill:
-	.if	1-ZT_NODCOMP
 	movei	#lay_st+((L_SZ+10)*4),r0
 	movei	#lay_st+40,r1
 	load	(r0),r0
@@ -166,7 +161,6 @@ lay_compose:
 	nop
 	moveq	#1,r21
 .npr:
-	.endif
 	moveq	#1,r24				; B low, A low
 	movei	#lay_st+(L_SZ*4),r14
 	movei	#lay_step,r0
@@ -360,26 +354,14 @@ lay_blit:
 	or	r0,r2
 	movei	#A2_FLAGS,r1
 	store	r2,(r1)
-	movei	#SRCEN|SRCENX|DSTEN|LFU_S|DCOMPEN,r5	; (DSTEN: the skipped pixels kept)
+	movei	#SRCEN|SRCENX|DSTEN|LFU_S|DCOMPEN,r5	; (DSTEN: the skipped pixels kept; BigPEmu too)
 	moveq	#0,r18				; r18 = -1: lines at their y (A1 = frame)
 	not	r18
 	cmpq	#0,r13
 	jr	ne,.tr
 	nop
 	movei	#SRCEN|SRCENX|LFU_S,r5		; opaque
-	.if	ZT_NODCOMP
-	movei	#.tr2,r0
-	jump	t,(r0)
-	nop
-.tr:	movei	#SRCEN|SRCENX|LFU_S,r5		; test build without DCOMPEN: each line copied
-	movei	#LTMP,r0			; opaque to LTMP (line 0), then merged by the GPU
-	movei	#A1_BASE,r1			; (colour 0 not written)
-	store	r0,(r1)
-	moveq	#0,r18
-.tr2:
-	.else
 .tr:
-	.endif
 	load	(r15+P_WMASK),r6
 	load	(r15+P_HMASK),r7
 	load	(r14+L_SCR),r8
@@ -506,48 +488,6 @@ lay_blit:
 	bclr	#2,r2				; its phrase than the destination (BigPEmu: the right of
 	store	r2,(r19)			; the line cut / shifted)
 .nx:
-	.if	ZT_NODCOMP
-	cmpq	#0,r18				; line buffer -> frame line, colour 0 not written:
-	movei	#.mz,r0				; (x + $7F7F7F7F) & $80808080 marks the bytes not 0
-	jump	ne,(r0)
-	nop
-	BWAIT
-	movei	#FB2D_W_G,r0
-	move	r3,r24
-	mult	r0,r24
-	add	r20,r24
-	movei	#LTMP,r25
-	move	r23,r26
-	shrq	#2,r26
-	movei	#$7F7F7F7F,r27
-	movei	#$80808080,r21
-	movei	#.mg,r17
-	movei	#.mg2,r16
-.mg:	load	(r25),r0
-	addqt	#4,r25
-	cmpq	#0,r0
-	jump	eq,(r16)
-	nop
-	move	r0,r1
-	add	r27,r1
-	and	r21,r1
-	shrq	#7,r1
-	move	r1,r2
-	shlq	#8,r2
-	sub	r1,r2				; $FF where not 0
-	not	r2
-	cmpq	#0,r2
-	jr	eq,.mg1
-	nop
-	load	(r24),r1
-	and	r2,r1
-	or	r1,r0
-.mg1:	store	r0,(r24)
-.mg2:	subq	#1,r26
-	jump	ne,(r17)
-	addqt	#4,r24
-.mz:
-	.endif
 	addq	#1,r3
 	cmp	r3,r22
 	movei	#.ln,r0

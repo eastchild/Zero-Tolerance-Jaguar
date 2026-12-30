@@ -136,16 +136,6 @@ emu.register_frame_done(function()
                     for _, t in ipairs(GPU_TAPS) do t:remove() end
                     GPU_TAPS = nil
                 end
-            elseif k == "load" then           -- load=<hexaddr>:<file>: file bytes into memory
-                local ad, fn = string.match(v, "(%x+):(.+)")
-                ad = tonumber(ad, 16)
-                local f = io.open(fn, "rb")
-                local data = f:read("*a")
-                f:close()
-                for i = 1, #data do space:write_u8(ad + i - 1, string.byte(data, i)) end
-            elseif k == "poke32" then         -- poke32=<hexaddr>:<hexvalue> (as a 68000 move.l)
-                local ad, val = string.match(v, "(%x+):(%x+)")
-                space:write_u32(tonumber(ad, 16), tonumber(val, 16))
             elseif k == "poke8" then          -- poke8=<hexaddr>:<hexvalue> (e.g. 1F28FD: level, as
                 local ad, val = string.match(v, "(%x+):(%x+)")   -- tools/mame/covrun.py on the MD)
                 space:write_u8(tonumber(ad, 16), tonumber(val, 16))

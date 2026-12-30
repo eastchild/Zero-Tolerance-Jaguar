@@ -186,7 +186,6 @@ lay_back:
 
 ; lay_spr: the sprites of priority r24 on every line (draw_sprites), once the blitter is done.
 ; Return (r29).
-	.if	G2_SPRBLT
 ; The sprites of priority r24 (list order: last first), each from its SCACHE slot (drawn by L1,
 ; pitch 32) by the blitter, line by line, colour 0 not written (DCOMPEN with DSTEN). Clipped to
 ; the frame. r20 frame, r22 lines, r23 width. Return (r29).
@@ -194,7 +193,7 @@ lay_spr:
 	BWAIT
 	movei	#A1_BASE,r1
 	store	r20,(r1)
-	movei	#PIXEL8|XADDPHR|(ZT_SPRPIX*XADDPIX),r2
+	movei	#PIXEL8|XADDPHR,r2
 	movei	#$4200,r0			; WID320
 	btst	#6,r23
 	jr	ne,.wd
@@ -214,7 +213,7 @@ lay_spr:
 	store	r0,(r1)
 	addqt	#4,r1
 	store	r0,(r1)
-	movei	#PIXEL8|XADDPHR|WID32|(ZT_SPRPIX*XADDPIX),r0	; (ZT_SPRPIX: pixel by pixel)
+	movei	#PIXEL8|XADDPHR|WID32,r0
 	movei	#A2_FLAGS,r1
 	store	r0,(r1)
 	load	(r15+P_NSPR),r10
@@ -274,7 +273,6 @@ lay_spr:
 	jump	pl,(r26)
 	nop
 	movei	#SRCEN|DSTEN|LFU_S|DCOMPEN,r25
-	.if	1-ZT_SPRPIX
 	moveq	#7,r0				; SRCENX (extra first source phrase) only when the
 	move	r7,r1				; source pixel is further in its phrase than the
 	and	r0,r1				; destination one: else the line is read one phrase
@@ -286,7 +284,6 @@ lay_spr:
 	nop
 	bset	#2,r25				; SRCENX
 .nx:
-	.endif
 	BWAIT
 	movei	#A2_BASE,r1
 	store	r12,(r1)
@@ -319,29 +316,3 @@ lay_spr:
 	moveq	#1,r13				; the frame is not empty
 	jump	t,(r29)
 	nop
-	.else
-lay_spr:
-	BWAIT
-	movei	#g2_sret,r0
-	store	r29,(r0)
-	moveq	#0,r21
-	load	(r15),r20
-.ln:	movei	#.rt,r28
-	movei	#draw_sprites,r0
-	jump	t,(r0)
-	nop
-.rt:	movei	#FB2D_W_G,r0
-	add	r0,r20
-	addq	#1,r21
-	cmp	r21,r22
-	movei	#.ln,r0
-	jump	ne,(r0)
-	nop
-	load	(r15),r20
-	movei	#B_CMD,r19			; (draw_sprites uses r13-r19)
-	moveq	#1,r13				; the frame is not empty
-	movei	#g2_sret,r0
-	load	(r0),r0
-	jump	t,(r0)
-	nop
-	.endif

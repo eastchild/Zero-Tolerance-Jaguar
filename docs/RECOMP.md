@@ -34,8 +34,9 @@ et les accès au matériel changent.
 7. **Pointeurs de données dans les données ROM** (tables de niveaux, de sprites…) : relocalisés
    dans l'image ROM de la cartouche, d'après une liste construite par analyse statique et
    confirmée par traces (lectures longues dont la valeur est utilisée comme adresse).
-8. **Rendu 3D d'origine** ($B9A6 et ses sous-routines) : non traduit, remplacé par l'appel au
-   raycaster GPU.
+8. **Rendu 3D d'origine** ($B9A6 et ses sous-routines) : le code qui choisit les murs et les objets visibles est
+   traduit et sert toujours (sa boucle de rayons est réécrite dans `src/raywalk.s`). Seul le dessin est remplacé : des
+   appels ajoutés (`tools/recomp/config.py`, `r3d_face`…) notent chaque mur, et le GPU dessine la liste (`gpu3d.s`).
 
 ## Contrôles
 

@@ -12,20 +12,16 @@ import json
 import os
 import random
 import struct
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from emucheck import JAGRUN
-from jagrun import symbols
+from jagrun import Session, symbols
 
 
-class Drv:
+class Drv(Session):
     def __init__(self, d, fields):
+        super().__init__(os.path.join(d, "zt.j64"), "--super")
         self.s = symbols(os.path.join(d, "main.map"))
-        self.p = subprocess.Popen([JAGRUN, os.path.abspath(os.path.join(d, "zt.j64")), "--agent", "--super"],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        self.p.stdout.readline()
         self.cmd("run %d" % fields)     # (the game loads and sets up the driver)
         self.until(self.s["snd_vbl"])
         r = self.cmd("regs 68k")["regs"]
@@ -34,19 +30,9 @@ class Drv:
         self.write("snd_part", bytes(1))
         self.write("snd_held", bytes(1))
 
-    def cmd(self, x):
-        self.p.stdin.write(x + "\n")
-        self.p.stdin.flush()
-        r = json.loads(self.p.stdout.readline())
-        assert r.get("ok"), (x, r)
-        return r
-
     def until(self, a):
         r = self.cmd("until 68k %X 30" % a)
         assert int(r.get("stop_pc", "0"), 16) == a, "never at %X: %s" % (a, r)
-
-    def mem(self, a, n):
-        return b"".join(bytes.fromhex(self.cmd("mem %X %d" % (a + i, min(4096, n - i)))["hex"]) for i in range(0, n, 4096))
 
     def write(self, name, b, off=0):
         self.cmd("write %X %s" % (self.s[name] + off, b.hex()))

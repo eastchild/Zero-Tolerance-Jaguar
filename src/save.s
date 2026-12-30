@@ -72,12 +72,6 @@ save_clrkeys:
 .lb:	move.b	#$5F,(a0)+
 	dbf	d1,.lb
 	clr.b	(a0)
-	.if	ZT_SAVETEST			; test build: a known password instead (MAME nvram)
-	lea	save_buf,a0
-	move.l	#"TEST",(a0)+
-	move.l	#"PASS",(a0)+
-	move.b	#"9",(a0)+
-	.endif
 	bsr	save_write
 	lea	ZRAM+$A,a1			; and the one in memory
 	lea	save_buf,a0

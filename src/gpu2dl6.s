@@ -79,11 +79,7 @@ lay_draw:
 	jump	ne,(r0)
 	nop
 .done:
-	.if	G2_SPRBLT
 	moveq	#OV_L4,r0			; sprite cache (L4), then L2
-	.else
-	moveq	#OV_L2,r0
-	.endif
 	movei	#ovl_run,r1
 	jump	t,(r1)
 	nop

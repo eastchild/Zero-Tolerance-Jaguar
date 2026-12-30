@@ -8,7 +8,6 @@ known: a still screen (same VDP memory 6 fields apart), or the object list two V
 Every compared picture must be exact. out/<case>_NN.png = shown | expected | difference, if any.
 """
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -17,8 +16,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from emucheck import JAGRUN
-from jagrun import symbols
+from jagrun import Session, symbols
 
 VRAM = 0xE0000
 # case: fields before the first picture, between two, pictures, pad by picture, compared at least
@@ -96,22 +94,11 @@ def ref(vram, regs, vsram):
 def play(case, rom, mapfile, out):
     s = symbols(mapfile)
     start, step, count, pads, least = CASES[case]
-    p = subprocess.Popen([JAGRUN, rom, "--agent", "--dirty-start", "7"], cwd=out, text=True,
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-
-    def c(x):
-        p.stdin.write(x + "\n")
-        p.stdin.flush()
-        r = json.loads(p.stdout.readline())
-        if not r.get("ok"):
-            raise RuntimeError((x, r))
-        return r
-
-    def rd(a, n):
-        return b"".join(bytes.fromhex(c("mem %X %d" % (a + i, min(4096, n - i)))["hex"]) for i in range(0, n, 4096))
+    j = Session(rom, "--dirty-start", "7", cwd=out)
+    c, rd = j.cmd, j.mem
 
     def num(name, n):
-        return int.from_bytes(rd(s[name], n), "big")
+        return j.num(s[name], n)
 
     def state():
         return rd(VRAM, 65536), rd(s["vdp_regs"], 24), rd(s["vsram"], 80), rd(s["clut_cur"], 128)
@@ -138,11 +125,8 @@ def play(case, rom, mapfile, out):
 
     at, seen, bad = None, 0, 0
     try:
-        p.stdout.readline()
-        if case != "boot":                          # straight to the title: the game's entry, its stack
-            c("until 68k %X 900" % s["zt_01CDEE"])
-            c("set 68k a7=%X" % (int(c("regs 68k")["regs"]["a7"], 16) + 4))
-            c("set 68k pc=%X" % s["zt_000D98"])
+        if case != "boot":
+            j.to_title(s)
         if start:
             c("run %d" % start)
         for i in range(count):
@@ -180,7 +164,7 @@ def play(case, rom, mapfile, out):
                 Image.fromarray(np.concatenate((got, want, np.repeat(e[..., None] * 255, 3, 2)), 1).astype("u1")).save(
                     os.path.join(out, "%s_%02d.png" % (case, i)))
     finally:
-        p.kill()
+        j.p.kill()
     print("%s: %d pictures compared, %d wrong" % (case, seen, bad))
     return not bad and seen >= least
 

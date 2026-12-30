@@ -362,8 +362,10 @@ hud_panel:
 .nf:
 	movea.l	hud_lend,a3			; sprites from the last (lowest priority) to the first
 .sp:	movea.l	-(a3),a0
+	tst.b	4(a0)				; low priority: behind the view (hud_hit)
+	bpl.s	.spn
 	bsr	hud_sprite
-	cmpa.l	#hud_list,a3
+.spn:	cmpa.l	#hud_list,a3
 	bne.s	.sp
 	bra.s	.done
 .pl:	bsr	hud_plane
@@ -461,8 +463,11 @@ hud_pb:	moveq	#0,d0
 	rts
 
 ; a0 = sprite attribute entry, a1 = panel -> d0 = 1 (Z clear) if the sprite overlaps the panel,
-; else 0 (Z set). Uses d1-d2.
+; else 0 (Z set). Uses d1-d2. A sprite of low priority never does: it is behind the 3D view on the
+; Mega Drive (the tower in the sky of zone 2, 32 x 16 sprites over the weapon's panel).
 hud_hit:
+	tst.b	4(a0)
+	bpl	.no
 	move.w	6(a0),d1
 	andi.w	#$1FF,d1
 	subi.w	#128,d1				; x

@@ -348,11 +348,7 @@ lay_plane:
 	cmpq	#0,r2
 	jr	ne,.go
 	nop
-	.if	G2_SPRBLT
 	moveq	#OV_L4,r0			; sprite cache (L4), then L2
-	.else
-	moveq	#OV_L2,r0
-	.endif
 .go:
 	movei	#ovl_run,r1
 	jump	t,(r1)

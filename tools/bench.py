@@ -1,17 +1,13 @@
 """bench.py FILE.s: times GPU routines on an idle machine. The file holds blocks '@name n' + code; each runs once
 (r14=$F03800 local table, r15=$F03A00, r6=$100000 DRAM, r19=640, r12=$8000, r7=n, r29 = end); prints ticks / n"""
-import sys,os,json,subprocess,re
+import sys,os,subprocess,re
 HERE=os.path.dirname(os.path.abspath(__file__));PROJ=os.path.dirname(HERE);sys.path.insert(0,PROJ)
 from build import RMAC as rmac
-from emucheck import JAGRUN as R
+from jagrun import Session
 rom=os.path.join(PROJ,"build","zt.j64");S=os.path.join(PROJ,"work")
 blocks=re.split(r"^@",open(sys.argv[1]).read(),flags=re.M)[1:]
-p=subprocess.Popen([R,rom,"--agent"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
-def c(x):
-    p.stdin.write(x+"\n");p.stdin.flush();r=json.loads(p.stdout.readline())
-    if not r.get("ok"): print(x[:80],r);sys.exit(1)
-    return r
-p.stdout.readline();c("run 30")
+j=Session(rom);c=j.cmd
+c("run 30")
 K="46FC2700"+"23FC00000000"+"00F02114"+"4E71"*40+"23FC00F0300000F02110"+"23FC0000000100F02114"+"60FE" 
 pre="""	.org $F03000
 	.gpu
@@ -53,4 +49,4 @@ for b in blocks:
     if "-d" in sys.argv: print(c("regs 68k"),c("mem F03000 16"),c("mem F02110 8"));c("run 1");print(c("regs gpu"))
     a=c("until gpu %X 5"%ad["bgin"]);e=c("until gpu %X 5"%ad["fin"])
     print("%-14s %7.2f ticks each (%d)"%(nm,(e["tick"]-a["tick"])/int(n),e["tick"]-a["tick"]))
-p.kill()
+j.p.kill()

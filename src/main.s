@@ -15,17 +15,9 @@ ZT_DIAG	equ	0
 	.else					; with the VBlank number (snd.s, SNDLOG)
 ZT_SNDLOG	equ	0
 	.endif
-	.if	^^defined ZT_SAVETEST		; -dZT_SAVETEST=1 (env ZT_SAVETEST): * + # + Option saves
-	.else					; "TESTPASS9" (save.s test under MAME)
-ZT_SAVETEST	equ	0
-	.endif
 	.if	^^defined ZT_AUTOPLAY		; -dZT_AUTOPLAY=1 (env ZT_AUTOPLAY): Start pressed by the
 	.else					; program itself (hal.s pad_read), for other emulators
 ZT_AUTOPLAY	equ	0
-	.endif
-	.if	^^defined ZT_NOSND		; -dZT_NOSND=1 (env ZT_NOSND): the DSP synthesizer not
-	.else					; started (its cost, comparisons)
-ZT_NOSND	equ	0
 	.endif
 
 	.68000
@@ -87,9 +79,7 @@ boot:
 	move.l	d0,G_VIL
 	.endif
 
-	.if	!ZT_NOSND
 	bsr	snd_dsp_go			; the sound synthesizer (snd.s, dsp.s)
-	.endif
 	move.l	#vbl_isr,LEVEL0
 	move.w	#C_VIDENA,INT1
 

@@ -26,26 +26,6 @@ def convert(rom):
     return bytes(out)
 
 
-def zero_flags(tex):
-    """1 long per strip (big-endian): bit x set if pixel column x has a texel 0 (transparent on
-    the Mega Drive: the GPU then shows the sky there; other columns take the fast loop)."""
-    out = bytearray()
-    for s in range(NSTRIPS):
-        f = 0
-        for x in range(32):
-            if 0 in tex[s * 1024 + x * 32: s * 1024 + x * 32 + 32]:
-                f |= 1 << x
-        out += f.to_bytes(4, "big")
-    return bytes(out)
-
-
-def bank(rom):
-    """zero flags (1 KB, TEXF_BASE) + textures (256 KB, TEX_BASE): TEX_SIZE in mem.inc (the sky
-    is built at run time)"""
-    tex = convert(rom)
-    return zero_flags(tex) + tex
-
-
 def scale2x(img, w, h):
     """EPX / Scale2x on rows of palette indices: 2w x 2h with the same colours (diagonal edges
     smoothed, nothing blurred). The strip borders repeat their own pixels."""

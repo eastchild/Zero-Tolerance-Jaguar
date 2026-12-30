@@ -121,6 +121,8 @@ def apply_relocs(md):
 
 
 def main():
+    if "--release" in sys.argv and "--norecomp" in sys.argv:
+        sys.exit("--release needs the game code translated again: no --norecomp")
     os.makedirs(BUILD, exist_ok=True)
     rompath, md = find_rom()
     if "--norecomp" not in sys.argv:
@@ -157,24 +159,10 @@ def main():
         test_opts.append("-dZT_REFREF=1")       # its control run (--tile --control)
     if os.environ.get("ZT_AUTOPLAY"):
         test_opts.append("-dZT_AUTOPLAY=1")     # Start pressed by the program (BigPEmu tests)
-    if os.environ.get("ZT_NOLAYERS"):
-        test_opts.append("-dZT_NOLAYERS=1")     # 2D tile renderer only (comparisons)
-    if os.environ.get("ZT_SPRGPU"):
-        test_opts.append("-dZT_SPRGPU=1")       # sprites drawn by the GPU (no sprite cache)
     if os.environ.get("ZT_SNDLOG"):
         test_opts.append("-dZT_SNDLOG=1")       # sound test: YM / PSG writes logged at SNDLOG
-    if os.environ.get("ZT_NOSND"):
-        test_opts.append("-dZT_NOSND=1")        # the DSP synthesizer not started (its cost)
-    if os.environ.get("ZT_SAVETEST"):
-        test_opts.append("-dZT_SAVETEST=1")     # EEPROM test: the clear keys save "TESTPASS9"
-    if os.environ.get("ZT_SPRPIX"):
-        test_opts.append("-dZT_SPRPIX=1")       # sprite blits pixel by pixel
-    if os.environ.get("ZT_FILLALL"):
-        test_opts.append("-dZT_FILLALL=1")      # background always filled (no opaque layer copy)
     if os.environ.get("ZT_ORIGRAYS"):
         test_opts.append("-dZT_ORIGRAYS=1")     # the game's own ray loop (tools/viewcheck.py; also recomp/config.py)
-    if os.environ.get("ZT_NODCOMP"):
-        test_opts.append("-dZT_NODCOMP=1")      # transparent layers merged by the GPU
     # diagnostic build for console testers (src/diag.s): ZT_DIAG=1
     diag = bool(os.environ.get("ZT_DIAG"))
     if diag:

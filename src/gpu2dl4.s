@@ -4,7 +4,7 @@
 ; same template | first tile and size (SKEY), none of its tiles written (g2_chg). L2 blits them.
 ; From L1, r15 = parameter block.
 lay_scache:
-	load	(r15+P_NSPR),r10		; (first: tools/ovlprof.py tells L4 by it)
+	load	(r15+P_NSPR),r10
 	load	(r15+P_HSM),r0			; scroll per line: the copy made with the frame's start (the
 	load	(r15+P_HSC),r2			; game writes the next one meanwhile)
 	cmpq	#3,r0

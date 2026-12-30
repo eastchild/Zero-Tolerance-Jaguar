@@ -68,7 +68,7 @@ Requirements:
 ```
 python build.py              # recompile the game and build build/zt.j64 (4 MB cartridge image)
 python build.py --norecomp   # faster: keep the game code already translated
-python build.py --release    # also copy the ROM to ../output (replaces the previous one)
+python build.py --release    # also copy the ROM to ../output (replaces the previous one; not with --norecomp)
 ```
 
 With the environment variable `ZT_DIAG=1`, the build is the diagnostic ROM for console testers: start-up
@@ -77,13 +77,15 @@ steps shown by the border colour, speed measurements, and an error code if the g
 ### Tools and tests
 
 - `tools/emucheck.py`: the ROM in jagrun ([jaguar-tools](https://github.com/budfolk/jaguar-tools)), NTSC
-  and PAL, from random RAM, and in Virtual Jaguar (`--game`: up to the 3D view).
+  and PAL, from random RAM, and in Virtual Jaguar (`--game`: up to the 3D view,
+  and the save in the EEPROM).
 - `tools/r3dcheck.py`: plays the 44 levels and compares the 3D pictures with a reference renderer
   written in Python; also a door, a lift and the end of a zone (about ten minutes).
 - `tools/viewcheck.py`: the walls and objects found by `src/raywalk.s` compared with those of the
   original code, on random views of 16 levels (three minutes, then under one; needs `unicorn`).
 - `tools/weapcheck.py`: every weapon has its own picture and reaches the bottom of the view, also when
-  walking; the small map (key 1) and the portrait are right (about a minute).
+  walking; the small map (key 1) and the portrait are right; the tower in the sky of zone 2 stays behind
+  (under two minutes).
 - `tools/check2d.py`: the still screens and the scrolling title, pixel by pixel, against a Mega Drive VDP in
   Python, in jagrun.
 - `tools/fbcmp.py`: the 2D renderer compared with its reference, line by line, in MAME.
@@ -171,7 +173,7 @@ Prérequis :
 ```
 python build.py              # recompile le jeu et produit build/zt.j64 (image de cartouche de 4 Mo)
 python build.py --norecomp   # plus rapide : garde le code du jeu déjà traduit
-python build.py --release    # copie aussi la ROM dans ../output (remplace la précédente)
+python build.py --release    # copie aussi la ROM dans ../output (remplace la précédente ; pas avec --norecomp)
 ```
 
 Avec la variable d'environnement `ZT_DIAG=1`, on obtient la ROM de diagnostic pour les testeurs sur console :
@@ -181,13 +183,15 @@ plante.
 ### Outils et tests
 
 - `tools/emucheck.py` : la ROM dans jagrun ([jaguar-tools](https://github.com/budfolk/jaguar-tools)), en NTSC
-  et en PAL, avec une RAM aléatoire, et dans Virtual Jaguar (`--game` : jusqu'à la vue 3D).
+  et en PAL, avec une RAM aléatoire, et dans Virtual Jaguar (`--game` : jusqu'à la vue 3D,
+  et la sauvegarde dans l'EEPROM).
 - `tools/r3dcheck.py` : joue les 44 niveaux et compare les images 3D à un rendu de référence écrit en Python
   ; aussi une porte, un ascenseur et une fin de zone (environ dix minutes).
 - `tools/viewcheck.py` : les murs et objets trouvés par `src/raywalk.s` comparés à ceux du code d'origine,
   sur des vues au hasard de 16 niveaux (trois minutes, puis moins d'une ; demande `unicorn`).
 - `tools/weapcheck.py` : chaque arme a sa propre image et touche le bas de la vue, aussi en marchant ; la
-  petite carte (touche 1) et le portrait sont justes (environ une minute).
+  petite carte (touche 1) et le portrait sont justes ; la tour dans le ciel de la zone 2 reste derrière
+  (moins de deux minutes).
 - `tools/check2d.py` : les écrans fixes et le titre qui défile, pixel par pixel, comparés à un VDP Mega Drive
   écrit en Python, sous jagrun.
 - `tools/fbcmp.py` : le rendu 2D comparé à sa référence, ligne par ligne, dans MAME.

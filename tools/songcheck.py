@@ -22,8 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(HERE)
 sys.path[:0] = [PROJ, HERE]
 from build import CART_PROG, PROG_BASE, RMAC, find_rom                      # noqa: E402
-from emucheck import JAGRUN                                                 # noqa: E402
-from jagrun import MAME, symbols                                            # noqa: E402
+from jagrun import JAGRUN, MAME, symbols                                    # noqa: E402
 import wavcmp                                                               # noqa: E402
 
 SONGS = {0: 128, 1: 82, 2: 128, 3: 120, 5: 128, 7: 134, 8: 124}             # tempo (the game's table)

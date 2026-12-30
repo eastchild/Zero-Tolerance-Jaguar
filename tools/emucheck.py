@@ -7,19 +7,19 @@ Prints OK / FAIL per run and writes the pictures (LOOK at them: sheet.png). JagM
 usage: python tools/emucheck.py [--rom build/zt.j64] [--map build/main.map] [--frames 600]
                                 [--game] [--seed 7] [--out work/emucheck]
 Default: the boot and the first screen, 600 fields (about a minute). --game: the logos skipped, then
-title, briefing, 3D view and --frames fields of play (about two minutes, approximate timing: --super).
+title, briefing, 3D view and --frames fields of play (about two minutes, approximate timing: --super);
+and the save: written to the EEPROM, read back, refused when damaged, cleared by * + # + Option.
 """
 import argparse
-import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 
-from jagrun import PROJ, symbols
+from jagrun import JAGRUN, PROJ, Session, symbols
 
-JAGRUN = os.environ.get("JAGRUN", r"D:\source_codes\jaguar-tools-20261227\bin\jagrun.exe")
 VJ = os.environ.get("VJAG", r"D:\source_codes\VirtualJaguar\virtualjaguar.exe")
 
 
@@ -51,40 +51,17 @@ def late(cmd, peek, syms, fields):
 
 def session(name, opts, a, rom, out, syms, res):
     """One jagrun --agent session (its docs/agent.md); res[name] = (problems, summary)."""
-    log = os.path.join(out, name + ".txt")
     if a.game:
         opts = opts + ["--super"]
-    p = subprocess.Popen([JAGRUN, rom, "--agent", "--dirty-start", str(a.seed)] + opts, cwd=out,
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(log, "w"), text=True)
-
-    def cmd(s):
-        p.stdin.write(s + "\n")
-        p.stdin.flush()
-        r = json.loads(p.stdout.readline())
-        if not r.get("ok"):
-            raise RuntimeError("%s: %s" % (s, r))
-        return r
-
+    j = Session(rom, "--dirty-start", str(a.seed), *opts, cwd=out, log=os.path.join(out, name + ".txt"))
+    cmd = j.cmd
     def peek(sym, n):
-        return int(cmd("mem %X %d" % (syms[sym], n))["hex"], 16)
+        return j.num(syms[sym], n)
 
     bad = []
     try:
-        p.stdout.readline()                                     # the ready line
         if a.game:
-            if not cmd("until 68k %X 900" % syms["zt_01CDEE"])["stopped"]:
-                raise RuntimeError("the logos ($01CDEE) not reached")
-            sp = int(cmd("regs 68k")["regs"]["a7"], 16)         # skipped: the call undone, then the title
-            cmd("set 68k a7=%X" % (sp + 4))
-            cmd("set 68k pc=%X" % syms["zt_000D98"])
-            for i in range(80):                                 # B / Start in turn up to the first view
-                if peek("r3d_views", 2) or peek("fatal_code", 4):
-                    break
-                for k in ("b" if i % 3 == 0 else "pause", "none"):
-                    cmd("pad " + k)
-                    cmd("run %d" % (20 if k == "none" else 8))
-            else:
-                bad.append("3D view not reached")
+            j.to_view(syms)
         else:
             cmd("until 68k %X 200" % syms["vbl_isr"])           # (the boot clears the random counters)
         vbl, frames, views = peek("jag_vbl", 4), peek("frames_done", 2), peek("r3d_views", 2)
@@ -110,13 +87,49 @@ def session(name, opts, a, rom, out, syms, res):
         if not frames or (a.game and not views):
             bad.append("no picture drawn")
         res[name] = bad, "%d VBlanks in %d fields, %d frames, %d views" % (vbl, a.frames, frames, views)
-        p.stdin.write("quit\n")
-        p.stdin.close()
-        p.wait()
     except (RuntimeError, ValueError, OSError) as e:            # (ValueError: jagrun ended)
         res[name] = bad + [str(e)], "session stopped"
     finally:
-        p.kill()
+        j.p.kill()
+
+
+def save(name, a, rom, out, syms, res):
+    """The password in the EEPROM (save.s): its routines called one by one, the game stopped."""
+    j = Session(rom, "--super", "--dirty-start", str(a.seed), cwd=out, log=os.path.join(out, name + ".txt"))
+    bad, text, none = [], b"ABCD12345", b"_________"
+
+    def call(routine, **regs):
+        j.cmd("write %X %08X" % (sp - 4, pc))
+        for r, v in dict(regs, a7=sp - 4, pc=syms[routine]).items():
+            j.cmd("set 68k %s=%X" % (r, v))
+        if int(j.cmd("until 68k %X 100" % pc)["stop_pc"], 16) != pc:
+            raise RuntimeError(routine + " does not return")
+
+    def expect(want, what):                                     # as at power-on: nothing left in RAM
+        for ad, n in ((syms["save_buf"], 10), (syms["save_done"], 1), (0x1F000A, 10)):
+            j.cmd("write %X %s" % (ad, "00" * n))
+        call("save_restore")
+        got = j.mem(0x1F000A, 9)
+        if got != want:
+            bad.append("%s: %r" % (what, got))
+    try:
+        pc = syms["zt_01CDEE"]
+        j.cmd("until 68k %X 900" % pc)
+        sp = int(j.cmd("regs 68k")["regs"]["a7"], 16)
+        j.cmd("write 1C0000 " + text.hex())
+        call("save_pw", a0=0x1C0009)
+        expect(text, "not read back")
+        call("ee_write", d0=0, d1=1)
+        expect(bytes(9), "damaged, not refused")
+        call("save_pw", a0=0x1C0009)
+        expect(text, "not saved again")
+        call("save_clrkeys", d0=0x10201)                         # (SAVE_KEYS)
+        expect(none, "not cleared by the keys")
+    except (RuntimeError, ValueError, OSError) as e:
+        bad.append(str(e))
+    finally:
+        j.p.kill()
+    res[name] = bad, "written, read back, damaged, cleared"
 
 
 def audit(name, opts, a, rom, out, res):
@@ -124,7 +137,8 @@ def audit(name, opts, a, rom, out, res):
     subprocess.run([JAGRUN, rom, "--frames", str(a.frames), "--audit", "--dev", "50", "--dirty-start", str(a.seed)] + opts,
                    cwd=out, stdout=open(log, "w"), stderr=subprocess.STDOUT)
     said = open(log, errors="replace").read()
-    ok = "Silicon audit: 0 kinds" in said and " 0 hardware bugs triggered" in said
+    known = len(re.findall(r"Picture off centre: scaled object .* at \$0F0180,", said))   # the DIAG build's line of digits (OP_PERF)
+    ok = "Silicon audit: %d kinds" % known in said and " 0 hardware bugs triggered" in said
     res[name] = [] if ok else ["see %s" % log], "%d fields" % a.frames
 
 
@@ -147,6 +161,8 @@ def main():
     if not a.game:
         runs += [threading.Thread(target=audit, args=(n, o, a, rom, out, res))
                  for n, o in (("audit-ntsc", []), ("audit-pal", ["--pal"]))]
+    if a.game:
+        runs.append(threading.Thread(target=save, args=("save", a, rom, out, syms, res)))
     for t in runs:
         t.start()
     # no pad there without a Neuro API server: the logos only

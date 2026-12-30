@@ -1,14 +1,16 @@
 """Check of the weapon over the 3D view (hud.s), in jagrun: the eight weapons, taken in turn with C, then
 walking. Each one must have its own picture and cover the last row of the view, and nothing below it.
 Then the map (key 1): the same pixels as on the Mega Drive's dashboard, walking and turning; hidden by a second press.
-And the portrait, its dithering mixed as on the 2D screens (check2d.py).
+And the portrait, its dithering mixed as on the 2D screens (check2d.py). And in zone 2, turned to the tower in the
+sky (sprites behind the 3D view on the Mega Drive): it must not come over the weapon.
 
-usage: python tools/weapcheck.py [--rom build/zt.j64] [--map build/main.map]     (about a minute)
+usage: python tools/weapcheck.py [--rom build/zt.j64] [--map build/main.map]     (under two minutes)
 Pictures: work/weapcheck/. Virtual Jaguar and BigPEmu can lose the last row of a scaled object where jagrun
 does not (hud.s OP_CUT): look at the bottom of the view there too after a change of the object.
 """
 import argparse
 import os
+import struct
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -17,7 +19,6 @@ from PIL import Image
 import check2d
 from jagrun import PROJ, symbols
 from r3dcheck import A6, start
-from vdpref import md_rgb, render
 
 OUT = os.path.join(PROJ, "work", "weapcheck")
 SLOTS, SHOWN, LEVEL = A6 - 0x6FCA, A6 - 0x6FB0, 0
@@ -70,12 +71,11 @@ def radar(rom, mapfile, level):
             c("run 24")
             c("until 68k %X 60" % s["hud_map"])                                # its sources as it is drawn...
             cram, regs = rd(s["cram"], 128), rd(s["vdp_regs"], 32)
-            ref = render(rd(s["VRAM"], 65536), cram, regs, bytes(80)).crop((104, 136, 184, 216))
+            ref = check2d.ref(rd(s["VRAM"], 65536), regs, bytes(80))[136:216, 104:184].ravel() & 63
             c("until 68k %X 60" % s["hud_map"])                                # ...shown before the next one
             got = rd((s["HUD_SET1"] if rd(state, 2)[1] else s["HUD_SET0"]) + off, 3200)
-            pal = [md_rgb(int.from_bytes(cram[96 + 2 * j:98 + 2 * j], "big")) for j in range(16)]
-            px = ref.load()
-            n = sum(px[j % 80, j // 80] != pal[got[j // 2] >> (4 - j % 2 * 4) & 15] for j in range(6400))
+            cram = struct.unpack(">64H", cram)                                 # (colours, not numbers: several are the same)
+            n = sum(cram[ref[j]] != cram[48 + (got[j // 2] >> (4 - j % 2 * 4) & 15)] for j in range(6400))
             lit.add(got)
             if n:
                 bad.append("map, level %d, %d: %d wrong pixels" % (level, i, n))
@@ -101,6 +101,33 @@ def radar(rom, mapfile, level):
     return bad
 
 
+def tower(rom, mapfile):
+    """The weapon with the tower of zone 2 behind it and without -> the problems."""
+    s, pics, low = symbols(mapfile), [], []
+    p, c, rd = start(rom, s, 16)
+    try:
+        for a in (384, 128):                                                   # away from it, to it
+            c("write %X %04X" % (A6 - 0x71FC, a))
+            for off, v in ((0x7200, 0), (0x71FE, 2)):                          # cos, sin
+                c("write %X %s" % (A6 - off, rd(0x8124 + a * 4 + v, 2).hex()))
+            c("run 60")
+            pics.append(rd(s["HUD_W2X1" if rd(s["hud_st"], 2)[1] else "HUD_W2X0"], 256 * 128))
+            sat, l, n = s["VRAM"] + ((rd(s["vdp_regs"] + 5, 1)[0] & 0x7E) << 9), 0, 0
+            for _ in range(80):
+                y, size, l, at, x = struct.unpack(">HBBHH", rd(sat + 8 * l, 8))
+                x, y = (x & 511) - 128, (y & 1023) - 128                       # over the panel: 96-223, 56-119
+                n += at < 0x8000 and 64 < x < 224 and 24 < y < 120
+                l &= 127
+                if not l:
+                    break
+            low.append(n)
+    finally:
+        p.kill()
+    if low[0] or not low[1]:
+        return ["tower: not where it was looked for (%d and %d sprites)" % tuple(low)]
+    return [] if pics[0] == pics[1] else ["tower: drawn over the weapon"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rom", default=os.path.join(PROJ, "build", "zt.j64"))
@@ -111,7 +138,7 @@ def main():
     os.chdir(OUT)                                       # (shot: no spaces in its path)
     rounds = [(4, 7, 8), (10, 11), (12, 13, 14)]             # (2, the vest, shows nothing)
     with ThreadPoolExecutor(4) as ex:
-        maps = [ex.submit(radar, a.rom, a.map, lv) for lv in (0, 21)]
+        maps = [ex.submit(radar, a.rom, a.map, lv) for lv in (0, 21)] + [ex.submit(tower, a.rom, a.map)]
         res = list(ex.map(lambda r: play(a.rom, a.map, r), rounds))
     bad, pics = [b for r, _ in res for b in r], {k: v for _, q in res for k, v in q.items()}
     bad += [b for m in maps for b in m.result()]
@@ -120,7 +147,7 @@ def main():
     if len(set(pics.values())) != len(pics):
         bad.append("same picture for two weapons")
     print("\n".join(bad))
-    print("weapons, map: %s" % ("FAIL" if bad else "OK"))
+    print("weapons, map, tower: %s" % ("FAIL" if bad else "OK"))
     sys.exit(1 if bad else 0)
 
 

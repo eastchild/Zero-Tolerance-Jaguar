@@ -3,9 +3,11 @@
 usage: python tools/jagrun.py [--rom build/zt.j64] [--frames N] [--snap f1,f2,...]
                               [--script "f:action;..."] [--peek sym,sym,...] [--out dir]
 Snapshots go to <out>/jaguar/*.png and a contact sheet <out>/sheet.png.
+Session: the other emulator, jagrun of jaguar-tools, driven step by step (used by the checks).
 """
 import argparse
 import glob
+import json
 import os
 import re
 import shutil
@@ -18,6 +20,8 @@ PROJ = os.path.dirname(HERE)
 MAME = os.environ.get("MAME", r"D:\source_codes\convert_room\Wacky Races\tools\mame\mame.exe")
 JAGROMS = os.environ.get("JAGROMS", r"D:\source_codes\convert_room\Wacky Races\tools\jagroms")
 
+JAGRUN = os.environ.get("JAGRUN", r"D:\source_codes\jaguar-tools-20261227\bin\jagrun.exe")
+
 
 def symbols(mapfile=os.path.join(PROJ, "build", "main.map")):
     syms = {}
@@ -25,6 +29,50 @@ def symbols(mapfile=os.path.join(PROJ, "build", "main.map")):
         for m in re.finditer(r"(\S+)\s+[GLA]\s+([0-9A-Fa-f]{8})", ln):
             syms[m.group(1)] = int(m.group(2), 16)
     return syms
+
+
+class Session:
+    """jagrun --agent (its docs/agent.md): one command, one answer. s = symbols() of the ROM."""
+    def __init__(self, rom, *opts, cwd=None, log=os.devnull):
+        self.p = subprocess.Popen([JAGRUN, os.path.abspath(rom), "--agent", *opts], cwd=cwd, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=open(log, "w"), text=True)
+        self.p.stdout.readline()                                    # the ready line
+
+    def cmd(self, x):
+        self.p.stdin.write(x + "\n")
+        self.p.stdin.flush()
+        r = json.loads(self.p.stdout.readline())
+        if not r.get("ok"):
+            raise RuntimeError("%s: %s" % (x[:80], r))
+        return r
+
+    def mem(self, a, n):
+        return b"".join(bytes.fromhex(self.cmd("mem %X %d" % (a + i, min(4096, n - i)))["hex"]) for i in range(0, n, 4096))
+
+    def num(self, a, n):
+        return int.from_bytes(self.mem(a, n), "big")
+
+    def to_title(self, s):
+        """the logos ($01CDEE) skipped: the call undone, then the title"""
+        if not self.cmd("until 68k %X 900" % s["zt_01CDEE"])["stopped"]:
+            raise RuntimeError("the logos ($01CDEE) not reached")
+        self.cmd("set 68k a7=%X" % (int(self.cmd("regs 68k")["regs"]["a7"], 16) + 4))
+        self.cmd("set 68k pc=%X" % s["zt_000D98"])
+
+    def to_view(self, s, level=0):
+        """title, briefing: B / Start in turn up to the first 3D view. level: MD byte, bits 4-5 zone, 0-3 level"""
+        self.to_title(s)
+        for i in range(80):
+            if self.num(s["fatal_code"], 4):
+                raise RuntimeError("fatal_code %X at %06X" % (self.num(s["fatal_code"], 4), self.num(s["fatal_pc"], 4)))
+            if self.num(s["r3d_views"], 2):                         # (one more Start opens the map)
+                return
+            if level:
+                self.cmd("write 1F28FD %02X" % level)
+            for k, n in (("b" if i % 3 == 0 else "pause", 8), ("none", 20)):
+                self.cmd("pad " + k)
+                self.cmd("run %d" % n)
+        raise RuntimeError("3D view not reached")
 
 
 def main():

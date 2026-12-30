@@ -1013,6 +1013,27 @@ recopiée (1 ligne) et la nouvelle vue attend le VBlank suivant, comme quand le 
 Mesuré sur 28 parties simulées de longueurs différentes (8 400 trames, NTSC et PAL, versions normale et DIAG) : 0 trame
 décalée. Même nombre d'images et de vues par partie.
 
+## 2026-12-30 — audit du dépôt : 11 points
+
+**Défaut corrigé, zone 2** : dans les niveaux de la zone 2, le jeu dessine une tour dans le ciel avec des sprites de
+basse priorité, donc cachés par la vue 3D sur Mega Drive. Le panneau de l'arme (`hud.s`) les prenait pour l'arme : la tour
+venait par-dessus la vue et le panneau, refait sans cesse, faisait tomber le jeu à 2 pas par seconde (4 à 9 directions
+sur 16). Ils sont maintenant ignorés (`hud_hit`, `hud_panel`) : 10 à 12 pas par seconde, comme dans les autres directions.
+La tour n'est plus dessinée du tout, même dans le ciel.
+
+**Contrôles**
+- `weapcheck.py` : niveau 16, tourné vers la tour puis à l'opposé, l'image de l'arme doit être la même.
+- `emucheck.py --game` : la sauvegarde EEPROM est écrite, relue, refusée si elle est abîmée, effacée par \* + # + Option
+  (remplace la variante `ZT_SAVETEST`).
+- `emucheck.py` accepte la ROM DIAG : seul le message sur sa ligne de chiffres (`$0F0180`) est ignoré.
+- `build.py` refuse `--release` avec `--norecomp`.
+
+**Ménage** (le programme produit est resté identique, à l'octet près, dans les 7 variantes)
+- Options retirées : `ZT_NOLAYERS`, `ZT_SPRGPU`, `ZT_SPRPIX`, `ZT_FILLALL`, `ZT_NODCOMP`, `ZT_NOSND`, `ZT_SAVETEST`.
+- Outils retirés (dans l'historique git) : `blittest.py`, `gpuprof.py`, `ovlprof.py`, `sndcmp.py`, `ymlog.lua`,
+  `vdpref.py`, `strips.py`, `smooth_preview.py`.
+- `jagrun.py` `Session` : le pilotage de jagrun, copié dans six outils, n'est plus écrit qu'une fois.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

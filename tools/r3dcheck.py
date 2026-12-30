@@ -13,7 +13,6 @@ jump), a lift is taken (walls still for the player, floors hidden when the level
 (short black).
 """
 import argparse
-import json
 import os
 import random
 import re
@@ -27,11 +26,10 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from jagrun import symbols                                                  # noqa: E402
-from sndeq import JAGRUN                                                    # noqa: E402
+from jagrun import Session, symbols                                         # noqa: E402
 
 OUT = os.path.join(PROJ, "work", "r3dcheck")
-W, H, NEAR, G_ARG, MD_LEVEL, A6 = 320, 224, 24, 0xF03FFC, 0x1F28FD, 0x1F8000
+W, H, NEAR, G_ARG, A6 = 320, 224, 24, 0xF03FFC, 0x1F8000
 
 
 def sdiv(a, b):
@@ -148,33 +146,10 @@ def picture(fb, ref, bad, path):
 
 def start(rom, s, level):
     """jagrun session in the level, first view shown (s: symbols) -> process, command, memory read"""
-    p = subprocess.Popen([JAGRUN, rom, "--agent", "--super", "--dirty-start", "7"], stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-
-    def c(x):
-        p.stdin.write(x + "\n")
-        p.stdin.flush()
-        r = json.loads(p.stdout.readline())
-        if not r.get("ok"):
-            raise RuntimeError("%s: %s" % (x, r))
-        return r
-
-    def rd(ad, n):
-        return b"".join(bytes.fromhex(c("mem %X %d" % (ad + i, min(4096, n - i)))["hex"]) for i in range(0, n, 4096))
-    p.stdout.readline()
-    c("until 68k %X 900" % s["zt_01CDEE"])                                  # skip the logos: straight to the game
-    c("set 68k a7=%X" % (int(c("regs 68k")["regs"]["a7"], 16) + 4))
-    c("set 68k pc=%X" % s["zt_000D98"])
-    for i in range(80):
-        if any(rd(s["r3d_views"], 2)):                                           # (one more Start opens the map)
-            break
-        if level:
-            c("write %X %02X" % (MD_LEVEL, level))
-        for k in ("b" if i % 3 == 0 else "pause", "none"):
-            c("pad " + k)
-            c("run %d" % (20 if k == "none" else 8))
-    c("run 130")                                                            # the fade in
-    return p, c, rd
+    j = Session(rom, "--super", "--dirty-start", "7")
+    j.to_view(s, level)
+    j.cmd("run 130")                                                        # the fade in
+    return j.p, j.cmd, j.mem
 
 
 def stairs(rd):
