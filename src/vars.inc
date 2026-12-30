@@ -203,6 +203,9 @@ gm_mask:	ds.b	1			; the game masks the interrupts (recomp/config.py): list refre
 gm_late:	ds.b	1			; a VBlank came meanwhile (main.s vbl_unmask)
 vbl_behind:	ds.b	1			; the interrupt came late: the object list is copied, not built
 vram_gen:	ds.b	1		; generation of the VRAM writes: changed by each hud_build
+vram_new:	ds.b	1		; VRAM written since the last hud_build (not the sprite table)
+hud_new:	ds.b	1		; the same, as hud_build found it
+map_old:	ds.b	1		; radar map: its cells were not drawn, it was hidden (map_skip)
 cram_chg:	ds.b	1		; CRAM written since the CLUT was last loaded from it (3D)
 hud_inval:	ds.b	1		; bit 0: every panel to rebuild (3D mode entered)
 op_inval:	ds.b	1		; 3D mode: the object list changes (else: copied, op_refresh)

@@ -179,6 +179,20 @@ def radar(rom, mapfile, level):
             c("run 12")
         if rd(s["map_on"], 1) != b"\0":
             bad.append("map, level %d: a second press does not hide it" % level)
+        cells = lambda: b"".join(rd(s["VRAM"] + 0xC89A + 128 * r, 20) for r in range(10))
+        old = cells()                                                          # hidden: not drawn...
+        for k in ("up", "left", "up", "right", "up"):
+            c("pad " + k)
+            c("run 40")
+        hid = cells()
+        for k in ("none", "1", "none"):
+            c("pad " + k)
+            c("run 20")
+        now = cells()                                                          # ...shown: as the game draws it again
+        c("write %X 0001" % (A6 - 0x7148))
+        c("run 30")
+        if hid != old or now == old or cells() != now:
+            bad.append("map, level %d: %s" % (level, "drawn while hidden" if hid != old else "old when shown again"))
     finally:
         p.kill()
     return bad

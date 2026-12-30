@@ -349,15 +349,23 @@ r3d_end:
 	tst.w	tex_nz				; a wall with holes in this view? (the sky behind it)
 	beq.s	.nz
 	lea	tex_zero,a0
-	lea	tex_stamp+(2*TEX_NSLOT),a2
+	lea	tex_stamp,a2
 	move.w	r3d_views,d0
-	moveq	#TEX_NSLOT-1,d1
-.z:	subq.l	#2,a2
-	tst.b	(a0,d1.w)
+	moveq	#(TEX_NSLOT/4)-1,d1
+.z:	tst.l	(a0)+				; (few slots have some: four at a time)
+	bne.s	.z4
+	addq.l	#8,a2
+	dbf	d1,.z
+	bra.s	.nz
+.z4:	subq.l	#4,a0
+	moveq	#4-1,d3
+.z1:	tst.b	(a0)+
 	beq.s	.zn
 	cmp.w	(a2),d0
 	beq.s	.zy
-.zn:	dbf	d1,.z
+.zn:	addq.l	#2,a2
+	dbf	d3,.z1
+	dbf	d1,.z
 	bra.s	.nz
 .zy:	addq.w	#1,d0				; (this view's number, below)
 	move.w	d0,r3d_zview
@@ -536,6 +544,20 @@ r3d_nowait:
 	tst.w	r3d_alive
 	beq.s	.ret
 	not.w	d0
+.ret:	rts
+
+; game loop, $146A: "2 transfers of the view buffer to do" (-$7FFE). In the 3D view they copy nothing
+; (vdp.s vdp_dma_68k) once its area is blank: not asked for, so neither done by the VBlank nor waited
+; for, unless a flash is fading ($1072: done with them).
+r3d_vdma:
+	move.w	#2,A6B-$7FFE
+	tst.w	r3d_alive
+	beq.s	.ret
+	cmpi.w	#3,r3d_vblk
+	bne.s	.ret
+	tst.w	A6B-$6F8E
+	bne.s	.ret
+	clr.w	A6B-$7FFE
 .ret:	rts
 
 ;---------------------------------------------------------------------------- GPU frame

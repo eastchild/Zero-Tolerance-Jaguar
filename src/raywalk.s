@@ -347,17 +347,22 @@ ray_view:
 	bhi.s	.n1
 	cmp.b	d1,d0
 .n2:	shi	ray_nop
-.ray:	sf	ray_hit
+	move.w	-$718C(a6),d0
+.ray:	sf	ray_hit				; column d0
 	move.w	#-1,ray_end
-	bsr	.angle
+	add.w	d0,d0				; (.angle2)
+	lea	$9124,a0
+	move.w	(a0,d0.w),d0
+	add.w	-$71FC(a6),d0
+	andi.w	#$1FF,d0
 	jsr	zt_00BC90
+	move.w	ray_end,d1
+	bmi	.next				; no face (most rays)
 	tst.b	ray_hit
 	beq	.next
 	tst.b	ray_nop
 	bne	.next
 	move.w	#$7FFF,ray_miss
-	move.w	ray_end,d1
-	bmi	.next
 .try:	move.w	-$718C(a6),d0			; probe at column d1
 	sub.w	d0,d1
 	cmpi.w	#2,ray_step
@@ -401,7 +406,6 @@ ray_view:
 	move.b	d0,(a2)
 	bra.s	.bk
 .done:	jmp	zt_00BB4E
-.angle:	move.w	-$718C(a6),d0
 .angle2:
 	lea	$9124,a0			; angle of column d0
 	add.w	d0,d0

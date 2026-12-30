@@ -49,6 +49,7 @@ hal_vdpd_w:
 	lsr.w	#5,d0				; the mark: see gpu.s g2_check)
 	lea	vram_dirty,a0
 	move.b	vram_gen,(a0,d0.w)
+	st	vram_new
 	move.w	vdp_inc,d0
 	add.w	d0,vdp_wptr+2
 	movem.l	(a7)+,d0/a0
@@ -83,6 +84,7 @@ hal_vdpd_l:
 	lea	vram_dirty,a0
 	move.b	vram_gen,(a0,d1.w)
 	move.b	vram_gen,(a0,d0.w)
+	st	vram_new
 	movem.l	(a7)+,d0-d1/a0
 	move.w	(a7)+,sr
 	rts
@@ -176,6 +178,28 @@ vram_tiles:
 	bsr	hal_vdpd_l
 	dbf	d1,.one
 	bra.s	.end
+
+; sky of the original view (REPLACE $1592): 16 cells, one per row, from a0 (256 bytes apart) to VRAM d4.w
+; (128 bytes apart). Not in vram_new: no panel shows them. Uses d0-d1.
+plane_col:
+	movem.l	d2/a0-a2,-(a7)
+	moveq	#0,d0
+	move.w	d4,d0
+	lea	VRAM,a1
+	adda.l	d0,a1
+	lsr.w	#5,d0
+	lea	vram_dirty,a2
+	adda.w	d0,a2
+	move.b	vram_gen,d2
+	moveq	#16-1,d1
+.lp:	move.w	(a0),(a1)
+	move.b	d2,(a2)
+	lea	256(a0),a0
+	lea	128(a1),a1
+	addq.l	#128/32,a2
+	dbf	d1,.lp
+	movem.l	(a7)+,d2/a0-a2
+	rts
 
 ; title screen (recomp/config.py REPLACE), at every frame: 8 "move.l (a0)+,(a4)" to CRAM. As
 ; hal_vdpd_l, but a0 advanced.
@@ -528,6 +552,7 @@ vdp_data_w1:					; (also used by DMA)
 	lsr.w	#5,d2				; tile written
 	lea	vram_dirty,a1
 	move.b	vram_gen,(a1,d2.w)
+	st	vram_new
 	bra.s	.inc
 .cram:	lsr.w	#1,d2
 	andi.w	#63,d2
@@ -770,7 +795,19 @@ vram_mark:
 	cmpi.l	#2047,d0
 	bls.s	.n
 	move.l	#2047,d0
-.n:	lea	vram_dirty,a0
+.n:	moveq	#0,d2				; vram_new, but for the sprite table (at every step)
+	move.b	vdp_regs+5,d2
+	andi.w	#$7E,d2
+	lsl.w	#4,d2
+	neg.w	d2
+	add.w	d1,d2				; first tile, in the table
+	cmpi.w	#640/32,d2
+	bcc.s	.new
+	add.w	d0,d2				; the last one
+	cmpi.w	#640/32,d2
+	bcs.s	.old
+.new:	st	vram_new
+.old:	lea	vram_dirty,a0
 	move.b	vram_gen,d2
 .mk:	andi.w	#2047,d1
 	move.b	d2,(a0,d1.w)

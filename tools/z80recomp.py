@@ -27,6 +27,7 @@ LOOP = 0x08F7
 STUBS = {0x02B7, 0x0302, 0x0310}            # DAC streaming: done by the DSP
 REPL = {0x14EE: ["jsr\tzs_fmpatch"],       # CALL $15D2 (an instrument's 30 registers to the YM2612): by hand,
                                             # two thirds of the time of a note (snd.s)
+        0x0472: ["jmp\tzs_voices"],         # next voice: by hand, the idle ones are skipped (snd.s)
         0x13F1: ["jsr\tsnd_dac_start"],     # CALL $0310 (first DAC buffer): the DSP starts
         # BIT 0,(IX) with IX = $1B20: the 68000 asks the Z80 to stop reading the ROM (the MD bus
         # is shared). Here the driver runs inside the VBlank, the game could never clear it:
@@ -41,6 +42,7 @@ SMC_DISP = {0x15F9: 0x15FB, 0x1616: 0x1618}      # SUB (IX+d), LD A,(IX+d) (FM p
 R8 = {"A": ("d0", 0), "C": ("d1", 0), "B": ("d1", 8), "E": ("d2", 0), "D": ("d2", 8),
       "L": ("d3", 0), "H": ("d3", 8)}
 R16 = {"BC": "d1", "DE": "d2", "HL": "d3"}
+REG16 = {**R16, "IX": "a3", "IY": "a4"}
 CC = {"nz": "ne", "z": "eq", "nc": "cc", "c": "cs", "p": "pl", "m": "mi"}
 
 
@@ -107,6 +109,20 @@ class Gen:
     def ccr_x(self):                           # before addx / subx: X = C, Z = 1
         self.e("move\td7,d4", "ori.b\t#$04,d4", "move\td4,ccr")
 
+    def zrd(self):                             # d5.b = byte at d6.w: zs_rd, its usual case (RAM) in line
+        k, k2 = self.lab(), self.lab()
+        self.e("cmpi.w\t#$2000,d6", "bcs.s\t%s" % k, "jsr\tzs_rd", "bra.s\t%s" % k2)
+        self.out.append(k + ":")
+        self.e("move.b\t(a5,d6.w),d5")
+        self.out.append(k2 + ":")
+
+    def zwr(self):                             # byte at d6.w = d5.b: the same with zs_wr
+        k, k2 = self.lab(), self.lab()
+        self.e("cmpi.w\t#$2000,d6", "bcs.s\t%s" % k, "jsr\tzs_wr", "bra.s\t%s" % k2)
+        self.out.append(k + ":")
+        self.e("move.b\td5,(a5,d6.w)")
+        self.out.append(k2 + ":")
+
     # ---- 8-bit operands
     def rd8(self, op, tmp="d5"):
         """code reading 8-bit operand op; returns the 68000 operand (register or ea)"""
@@ -121,17 +137,19 @@ class Gen:
         if m:
             d = num(m.group(2)) if m.group(2) else 0
             if m.group(1) == "IX" and self.pc in SMC_DISP:    # displacement rewritten at run time
-                self.e("move.b\t$%X(a5),d6" % SMC_DISP[self.pc], "ext.w\td6", "add.w\ta3,d6", "jsr\tzs_rd")
+                self.e("move.b\t$%X(a5),d6" % SMC_DISP[self.pc], "ext.w\td6", "add.w\ta3,d6")
+                self.zrd()
                 return "d5"
             if m.group(1) == "IX":
                 return "%d(a5,a3.w)" % d
             self.e("move.w\ta4,d6")
             if d:
                 self.e("addi.w\t#%d,d6" % d)
-            self.e("jsr\tzs_rd")
+            self.zrd()
             return "d5"
         if op in ("(HL)", "(BC)", "(DE)"):
-            self.e("move.w\t%s,d6" % R16[op[1:3]], "jsr\tzs_rd")
+            self.e("move.w\t%s,d6" % R16[op[1:3]])
+            self.zrd()
             return "d5"
         m = re.match(r"\((0x[0-9a-f]+|\d+)\)$", op)
         if m:
@@ -168,12 +186,13 @@ class Gen:
             self.e("move.w\ta4,d6")
             if d:
                 self.e("addi.w\t#%d,d6" % d)
-            self.e("jsr\tzs_wr")
+            self.zwr()
             return
         if op in ("(HL)", "(BC)", "(DE)"):
             if src != "d5":
                 self.e("move.b\t%s,d5" % src)
-            self.e("move.w\t%s,d6" % R16[op[1:3]], "jsr\tzs_wr")
+            self.e("move.w\t%s,d6" % R16[op[1:3]])
+            self.zwr()
             return
         m = re.match(r"\((0x[0-9a-f]+|\d+)\)$", op)
         a = num(m.group(1))
@@ -199,7 +218,7 @@ class Gen:
             return "%d(a5,a3.w)" % d, (lambda: None)
         v = self.rd8(op)                        # (HL), (IY+d): via zs_rd / zs_wr
         self.e("move.w\td6,-(a7)")
-        return "d5", (lambda: self.e("move.w\t(a7)+,d6", "jsr\tzs_wr"))
+        return "d5", (lambda: (self.e("move.w\t(a7)+,d6"), self.zwr()))
 
     # ---- 16-bit
     def rd16(self, op, dst):
@@ -225,10 +244,16 @@ class Gen:
 
     def ld16mem(self, a, dst):                 # little-endian word at constant RAM address
         assert a + 1 < 0x2000
+        if not a & 1:
+            self.e("move.w\t$%X(a5),%s" % (a, dst), "ror.w\t#8,%s" % dst)
+            return
         self.e("move.b\t$%X(a5),%s" % (a + 1, dst), "lsl.w\t#8,%s" % dst, "move.b\t$%X(a5),%s" % (a, dst))
 
     def st16mem(self, a, src):
         assert a + 1 < 0x2000
+        if not a & 1:
+            self.e("move.w\t%s,d4" % src, "ror.w\t#8,d4", "move.w\td4,$%X(a5)" % a)
+            return
         self.e("move.b\t%s,$%X(a5)" % (src, a), "move.w\t%s,d4" % src, "lsr.w\t#8,d4",
                "move.b\td4,$%X(a5)" % (a + 1))
 
@@ -254,11 +279,11 @@ class Gen:
         if d in R16 or d in ("IX", "IY"):
             m = re.match(r"\((0x[0-9a-f]+|\d+)\)$", s)
             if m:                               # LD rr,(nn)
-                self.ld16mem(num(m.group(1)), "d4")
-                self.wr16reg(d, "d4")
+                self.ld16mem(num(m.group(1)), R16.get(d, "d4"))
+                if d not in R16:
+                    self.wr16reg(d, "d4")
             elif s in R16 or s in ("IX", "IY"):
-                self.rd16(s, "d4")
-                self.wr16reg(d, "d4")
+                self.wr16reg(d, REG16[s])
             else:
                 v = num(s) & 0xFFFF
                 if d in R16:
@@ -268,8 +293,7 @@ class Gen:
             return
         m = re.match(r"\((0x[0-9a-f]+|\d+)\)$", d)
         if m and (s in R16 or s in ("IX", "IY")):   # LD (nn),rr
-            self.rd16(s, "d5")
-            self.st16mem(num(m.group(1)), "d5")
+            self.st16mem(num(m.group(1)), REG16[s])
             return
         if d == s:
             return                              # LD A,A
@@ -335,12 +359,15 @@ class Gen:
         if ops[0] == "A":
             return self.alu(ops, "add")
         d = ops[0]                               # ADD HL/IX/IY,rr: C only
-        self.rd16(ops[1], "d5")
+        s = REG16[ops[1]]
         if d == "HL":
-            self.e("add.w\td5,d3")
+            self.e("add.w\t%s,d3" % s)
         else:
-            r = "a3" if d == "IX" else "a4"
-            self.e("move.w\t%s,d6" % r, "add.w\td5,d6")
+            r = REG16[d]
+            if "C" not in self.need() and pc not in self.fuse:
+                self.e("adda.w\t%s,%s" % (s, r))        # (only its low word is ever used)
+                return
+            self.e("move.w\t%s,d6" % r, "add.w\t%s,d6" % s)
             self.sr_onlyc()
             self.e("movea.w\td6,%s" % r)
             return

@@ -83,6 +83,7 @@ hud_init:
 	lea	HS_SIZE(a0),a0
 	dbf	d0,.st
 	clr.w	hud_on
+	st	vram_new
 	lea	hs2x_bb,a0
 	moveq	#HW_N-1,d0
 .bb:	move.w	#-1,(a0)
@@ -143,10 +144,14 @@ hud_build:
 	bne.s	.gn
 	addq.b	#1,d3				; (0: never written)
 .gn:	move.b	d3,vram_gen
+	bclr	#0,vram_new
+	sne	hud_new				; not 0: some VRAM was written
 	lea	vram_dirty,a4
 	bclr	#0,hud_inval
 	sne	hud_all
-	; sprites in link order (hud_list .. hud_lend)
+	; sprites in link order (hud_list .. hud_lend), without those off the left side and those of low
+	; priority: they are behind the 3D view on the Mega Drive (the tower in the sky of zone 2, 32 x 16
+	; sprites over the weapon's panel)
 	moveq	#0,d0
 	move.b	vdp_regs+5,d0
 	andi.w	#$7F,d0
@@ -163,8 +168,13 @@ hud_build:
 .sat:	move.w	d5,d0
 	lsl.w	#3,d0
 	lea	(a2,d0.w),a0
+	move.l	4(a0),d0
+	bpl.s	.satn
+	andi.w	#$1FF,d0
+	cmpi.w	#128-32,d0
+	bls.s	.satn
 	move.l	a0,(a3)+
-	move.b	3(a0),d5
+.satn:	move.b	3(a0),d5
 	andi.w	#$7F,d5
 	beq.s	.sate
 	dbf	d6,.sat
@@ -177,6 +187,8 @@ hud_build:
 	beq.s	.pn1
 	tst.b	map_on
 	beq	.nx
+	tst.b	map_old				; or its cells are not drawn yet
+	bne	.nx
 .pn1:	moveq	#0,d6				; signature
 	move.b	hud_all,d5			; not 0: to rebuild
 	tst.b	HP_KIND+1(a1)
@@ -186,6 +198,7 @@ hud_build:
 	clr.l	hs_chg
 	lea	hud_list,a3			; the sprites over it -> hs_list
 	lea	hs_list,a2
+	bra.s	.hn
 .hl:	movea.l	(a3)+,a0
 	bsr	hud_hit
 	beq.s	.hn
@@ -212,6 +225,8 @@ hud_build:
 	eor.w	d0,d1
 	mulu	d1,d1
 	add.l	d1,d6
+	tst.b	hud_new				; no tile written
+	beq.s	.sgn
 	moveq	#0,d0
 	move.b	2(a0),d0
 	move.w	d0,d1
@@ -234,9 +249,14 @@ hud_build:
 .sgn:	cmpa.l	hs_lend,a3
 	bne.s	.sg
 	bra.s	.chk
-.plg:	bsr	hud_psig			; plane cells + tiles
-	btst	#2,HP_KIND(a1)
-	beq.s	.chk
+.plg:	btst	#2,HP_KIND(a1)
+	bne.s	.plm
+	move.b	hud_new,d0			; no cell and no tile written: as it was
+	or.b	d5,d0
+	beq	.nx
+	bsr	hud_psig			; plane cells + tiles
+	bra.s	.chk
+.plm:	bsr	hud_psig
 	tst.b	map_ok				; just shown again: to draw
 	bne	.spg				; and the sprites over it
 	st	d5
@@ -663,11 +683,23 @@ hud_pb:	moveq	#0,d0
 	rts
 
 ; a0 = sprite attribute entry, a1 = panel -> d0 = 1 (Z clear) if the sprite overlaps the panel,
-; else 0 (Z set). Uses d1-d2. A sprite of low priority never does: it is behind the 3D view on the
-; Mega Drive (the tower in the sky of zone 2, 32 x 16 sprites over the weapon's panel).
+; else 0 (Z set). Uses d1-d2.
 hud_hit:
-	tst.b	4(a0)
-	bpl	.no
+	move.w	(a0),d1
+	andi.w	#$3FF,d1
+	subi.w	#128,d1				; y
+	move.w	HP_Y(a1),d2
+	add.w	HP_H(a1),d2
+	cmp.w	d2,d1
+	bge.s	.no
+	moveq	#0,d0
+	move.b	2(a0),d0
+	andi.w	#3,d0
+	addq.w	#1,d0
+	lsl.w	#3,d0
+	add.w	d0,d1				; y + height
+	cmp.w	HP_Y(a1),d1
+	ble.s	.no
 	move.w	6(a0),d1
 	andi.w	#$1FF,d1
 	subi.w	#128,d1				; x
@@ -683,21 +715,6 @@ hud_hit:
 	lsl.w	#3,d0
 	add.w	d0,d1				; x + width
 	cmp.w	HP_X(a1),d1
-	ble.s	.no
-	move.w	(a0),d1
-	andi.w	#$3FF,d1
-	subi.w	#128,d1				; y
-	move.w	HP_Y(a1),d2
-	add.w	HP_H(a1),d2
-	cmp.w	d2,d1
-	bge.s	.no
-	moveq	#0,d0
-	move.b	2(a0),d0
-	andi.w	#3,d0
-	addq.w	#1,d0
-	lsl.w	#3,d0
-	add.w	d0,d1				; y + height
-	cmp.w	HP_Y(a1),d1
 	ble.s	.no
 	moveq	#1,d0
 	rts
@@ -1282,6 +1299,21 @@ hud_mapkey:
 	st	op_inval
 .ret:	rts
 
+; the game is about to draw the cells of the radar map (recomp/config.py): Z clear = not now, it is
+; hidden; asked for again (-$7148) until it is shown.
+map_skip:
+	tst.w	r3d_alive
+	beq.s	.draw
+	tst.b	map_on
+	bne.s	.draw
+	move.w	#1,A6B-$7148
+	st	map_old
+	tst.b	map_old
+	rts
+.draw:	sf	map_old
+	cmp.w	d0,d0
+	rts
+
 ; pixel \n of the 4 just read by hud_s2x (.mix): its corners. Uses d3-d6.
 	.macro	S2XPIX	n
 	move.b	\n-4(a3),d3			; a
@@ -1322,41 +1354,62 @@ hud_s2x:
 	move.w	HP_CW(a1),d3
 	addq.w	#3,d3
 	lsr.w	#2,d3				; groups
-	move.w	#$7FFF,d7			; y0
-	moveq	#-1,d6				; y1
-	move.w	#$7FFF,d5			; g0
-	moveq	#-1,d4				; g1
+	; the box, from its edges
 	movea.l	a0,a5
-	moveq	#0,d1				; y
-	bra.s	.bh
-.by:	movea.l	a5,a3
-	moveq	#0,d2				; g
-.bg:	tst.l	(a3)+
-	beq.s	.bn
-	tst.w	d6
-	bpl.s	.b1
-	move.w	d1,d7
-.b1:	move.w	d1,d6
-	cmp.w	d2,d5
-	ble.s	.b2
-	move.w	d2,d5
-.b2:	cmp.w	d2,d4
-	bge.s	.bn
-	move.w	d2,d4
-.bn:	addq.w	#1,d2
-	cmp.w	d3,d2
-	blt.s	.bg
+	moveq	#-1,d7				; y0
+.y0:	addq.w	#1,d7
+	cmp.w	HP_H(a1),d7
+	bge.s	.empty
+	bsr.s	.rowz
 	adda.w	hs2x_w,a5
-	addq.w	#1,d1
-.bh:	cmp.w	HP_H(a1),d1
-	blt.s	.by
+	beq.s	.y0
+	move.w	HP_H(a1),d6			; y1
+	move.w	d6,d0
+	mulu	hs2x_w,d0
+	lea	(a0,d0.l),a5
+.y1:	subq.w	#1,d6
+	suba.w	hs2x_w,a5
+	bsr.s	.rowz
+	beq.s	.y1
+	moveq	#-1,d5				; g0
+.g0:	addq.w	#1,d5
+	move.w	d5,d0
+	bsr.s	.colz
+	beq.s	.g0
+	move.w	d3,d4				; g1
+.g1:	subq.w	#1,d4
+	move.w	d4,d0
+	bsr.s	.colz
+	beq.s	.g1
 	move.w	d7,(a4)
 	move.w	d6,2(a4)
-	bpl.s	.some
-	move.w	d6,(a4)				; empty: the one phrase shown
+	bra.s	.some
+.empty:	move.l	#-1,(a4)			; the one phrase shown
 	clr.l	(a2)+
 	clr.l	(a2)+
 	bra	.out
+; Z set if row a5 is empty. Uses d2, a3.
+.rowz:	movea.l	a5,a3
+	move.w	d3,d2
+	subq.w	#1,d2
+.rz:	tst.l	(a3)+
+	bne.s	.rr
+	dbf	d2,.rz
+.rr:	rts
+; Z set if the groups d0 of rows d7 to d6 are empty. Uses d0-d2, a3.
+.colz:	move.w	d7,d2
+	mulu	hs2x_w,d2
+	add.w	d0,d0
+	add.w	d0,d0
+	lea	(a0,d2.l),a3
+	adda.w	d0,a3
+	move.w	d6,d2
+	sub.w	d7,d2
+.cz:	tst.l	(a3)
+	bne.s	.rr
+	adda.w	hs2x_w,a3
+	dbf	d2,.cz
+	rts
 .some:	move.w	d5,4(a4)
 	move.w	d4,6(a4)
 	sub.w	d5,d4

@@ -262,6 +262,35 @@ zs_wr:
 	move.l	(a7)+,d4
 .ign:	rts
 
+; $0472 of the driver: from the voice IX (a3) to the next one: IX += $20, ($0454) += $10, ($0456) += $27,
+; B += 1; d0 voices left. The idle ones (bit 4 of IX+6 clear) are passed over without going back to memory.
+; As the original at the end: DE = $27, HL = ($0456).
+zs_voices:
+	move.w	$454(a5),d6
+	ror.w	#8,d6
+	move.w	$456(a5),d3
+	ror.w	#8,d3
+	moveq	#$27,d5
+.nx:	lea	$20(a3),a3
+	addi.w	#$10,d6
+	add.w	d5,d3
+	btst	#4,6(a5,a3.w)
+	bne.s	.act
+	addi.w	#$100,d1
+	subq.b	#1,d0
+	bne.s	.nx
+	bsr.s	.put
+	rts
+.act:	bsr.s	.put
+	jmp	zs_048C
+.put:	move.w	d5,d2
+	ror.w	#8,d6
+	move.w	d6,$454(a5)
+	move.w	d3,d6
+	ror.w	#8,d6
+	move.w	d6,$456(a5)
+	rts
+
 ; $15D2 of the driver: the FM instrument IX (a3) to channel E of part D / 2, the list at BC (register,
 ; offset in the instrument; 0: value 0; bit 7: total level, scaled by the volume ($1207) on the
 ; operators set in $15D0). D, E and H are kept, the caller sets the rest.

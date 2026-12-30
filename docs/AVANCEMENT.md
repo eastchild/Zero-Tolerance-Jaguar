@@ -1061,6 +1061,37 @@ Corrections :
 Contrôle : `weapcheck.py` tire avec six armes et compare l'arme et l'inventaire, au pixel près, aux sprites redessinés en
 Python ; deux fautes mises exprès (contenu ignoré, tampon pas rattrapé) sont bien trouvées.
 
+## 2026-12-30 — les petites baisses de vitesse qui restaient
+
+Profil des secondes les plus lentes : beaucoup de travail hérité de l'original qui ne sert à rien ici, ou refait sans raison.
+- **Copie de l'ancienne image 3D** : le jeu la demandait à chaque pas, le VBlank la « faisait » (à vide), et le jeu
+  l'attendait. Plus demandée dans la vue 3D (`r3d_vdma`), sauf pendant un éclair de couleur, qui avance avec elle.
+- **Dialogue avec le Z80** autour de chaque transfert : 9 accès par la HAL, remplacés par l'écriture directe des drapeaux
+  (`tools/recomp/config.py`, `$C5BB6`, `$C5BF4`).
+- **Radar du tableau de bord** : ses 100 cases étaient redessinées même carte cachée. Il attend d'être montré (`map_skip`) ;
+  la carte paraît alors un pas de jeu plus tard, à jour.
+- **Ciel qui tourne** : les 4 colonnes de 16 cases sont écrites d'un coup (`plane_col`).
+- **Panneaux** (`hud_build`) : si rien n'a été écrit en VRAM depuis le dernier pas (`vram_new`), compteurs, portrait et tuiles
+  des sprites ne sont pas revérifiés ; les sprites invisibles sont écartés dès le départ.
+- **Poings** : le cadre de l'image est cherché depuis ses bords, sans parcourir tout le milieu vide (`hud_s2x`).
+- **Pilote sonore** : lectures et écritures 16 bits en une fois, accès à la RAM sans appel (`z80recomp.py`), voix muettes
+  sautées (`zs_voices`).
+- **Rayons** : préparation de chaque rayon raccourcie (`ray_view`, `$BC90`).
+
+| jagrun, NTSC, jeu au hasard (10 parties de 30 s, 5 niveaux) | avant | après |
+|---|---|---|
+| pas de jeu par seconde (12 au plus) | 9,8 | 11,1 |
+| dans la seconde la plus lente sur dix | 7,6 | 9,6 |
+| images par seconde | 21,4 | 22,3 |
+
+La pire seconde reste à 5 pas de jeu. (Une partie finit par la mort du personnage : ces secondes sans vue 3D comptent dans
+la moyenne « après ».) Les plus lentes sont dans la zone 2, où les rayons traversent de grands espaces.
+
+Contrôles : `sndeq.py` (mêmes écritures au YM2612 et même RAM, 600 et 1 500 VBlanks), `viewcheck.py`, `r3dcheck.py` (44
+niveaux), `weapcheck.py` (nouveau : carte à jour après une marche carte cachée ; l'ancienne ROM échoue), et tous les autres.
+`songcheck.py --sounds` signale le son 156, déjà avec la ROM précédente : il mesure la fin du son d'avant, que la commande
+« tout arrêter » ne coupe pas ici, alors que la Mega Drive la coupe.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

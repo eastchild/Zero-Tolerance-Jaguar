@@ -77,6 +77,8 @@ PRE = {
     # its three waits for a VBlank before it sets the scroll values: not needed in the 3D view
     **{a: ["jsr\tr3d_nowait"] for a in (0x0014BA, 0x001520, 0x0015EC)},
     0x002CF4: ["jsr\tr3d_off"],                                  # map: display off
+    # dashboard's radar map: its cells are not drawn while it is hidden (hud.s map_skip)
+    0x00EAB0: ["jsr\tmap_skip", "bne\tmap_dots"], 0x00EB3A: ["map_dots:"],
     0x058978: ["jsr\tsave_pw"],                                  # password made: EEPROM (save.s)
     0x0006DA: ["jsr\tsave_restore"],                             # init done: saved password back
     # sound init command: 14 bytes sent in 6 parts, interrupts open in between (snd.s snd_vbl)
@@ -95,6 +97,19 @@ REPLACE = {
     0x0C5C5C: ["move.l\t(a0)+,(a1)+"],
     0x0C5C62: ["clr.l\t(a1)+"],
     0x0C5C66: ["cmpa.l\t#z80ram+$2000,a1"],
+    # around each transfer: the Z80 told to keep off the cartridge, then not any more. The translated driver
+    # never runs in between: its flags straight, not 9 accesses through the HAL
+    0x0C5BB6: ["move.b\t#1,z80ram+$1B20", "move.b\tz80ram+$1B21,d0", "sf\tsnd_held", "rts"],
+    0x0C5BF4: ["clr.b\tz80ram+$1B20", "sf\tsnd_held", "rts"],
+    # game loop: transfer of the view buffer asked for (and waited for later): nothing to do (r3d.s)
+    0x00146A: ["jsr\tr3d_vdma"],
+    # the turning sky: scroll value, then 4 columns of 16 cells (vdp.s plane_col)
+    **{a: [";"] for a in (0x0014C6, 0x00152C)}, **{a: ["move.w\td2,VRAM+$BC00"] for a in (0x0014D4, 0x00153A)},
+    0x001592: ["jsr\tplane_col"], **{a: [";"] for a in (0x001598, *range(0x00159A, 0x0015D4, 4))},
+    # start of a ray: 12 bytes to clear, without the reading "clr" does first
+    0x00BC90: ["moveq\t#0,d3", "move.l\td3,-$6E8C(a6)"], 0x00BC94: ["move.l\td3,-$6E88(a6)"],
+    0x00BC98: ["move.w\td3,-$6E8E(a6)"], 0x00BC9C: ["move.w\td3,-$7184(a6)"], 0x00BCA4: [";"],
+    0x00E8BC: ["jsr\tmap_skip", "bne\tzt_00E930", "clr.w\t-$7148(a6)"],     # radar map (PRE above)
     # fade in of a level: its waits for a VBlank are used to build the sky
     0x001C76: ["jsr\tr3d_fade"],
     # 2D screens: VRAM cleared (32768 words through the HAL: 3 s of black), then their tiles (vdp.s)
