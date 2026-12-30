@@ -154,6 +154,15 @@ frame_flip:
 ; VBlank, 3D program loaded: show the last frame finished; follow the frames in flight (the queued
 ; one becomes the one drawn once the GPU takes it; none when the GPU is idle)
 frame_flip3d:
+	; the interrupt comes late (the game's handler was still running, main.s .game): the new list takes
+	; 23 lines to build, it would miss the top of the view. All this waits for the next VBlank, as when
+	; the GPU finishes just after it; op_refresh copies the list again
+	move.w	VC,d0				; half-lines
+	andi.w	#$7FF,d0
+	sub.w	a_vde,d0			; (a new field already: < 0, so high)
+	cmpi.w	#20,d0
+	shi	vbl_behind
+	bhi	.busy
 	move.l	G_DONE,d0
 	beq.s	.nd
 	cmp.l	fb_shown,d0

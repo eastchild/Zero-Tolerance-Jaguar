@@ -14,8 +14,4 @@ Quand un point est fini : le cocher ici et le décrire dans `docs/AVANCEMENT.md`
 
 - [x] **5. Niveau sonore des bruitages et des voix** : fait le 2026-12-30 (`docs/AVANCEMENT.md`, « niveau des bruitages »).
 
-- [ ] **6. Image décalée vers le bas, cas restants** (trouvé le 2026-12-30 pendant les contrôles du son, pas encore corrigé)
-  - Mesuré en jeu simulé, NTSC : 5 trames sur 4 200 avec les sons du point 5, 1 sur 4 200 juste avant ; `emucheck --game`
-    de la version DIAG en signale 2 sur 300, toujours les mêmes.
-  - Cause : les interruptions restent masquées trop longtemps dans `$1566` et `$7EC` (17 à 19 lignes au lieu de 14 au plus).
-  - Piste : `gm_mask` à la place du masque, comme pour `$7AE`, `$1528` et `$D796` (`docs/AVANCEMENT.md`, « image décalée »).
+- [x] **6. Image décalée vers le bas, cas restants** : fait le 2026-12-30 (`docs/AVANCEMENT.md`, « image décalée, suite »).

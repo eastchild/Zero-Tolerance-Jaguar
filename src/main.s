@@ -198,9 +198,11 @@ op_refresh:
 	cmpi.w	#1,disp_mode
 	bne.s	.build
 	bsr	hud_clut
+	bclr	#0,vbl_behind			; no time to build it (gpuctl.s frame_flip3d)
+	bne.s	.copy
 	bclr	#0,op_inval			; 3D, nothing new to show: the copy again
 	bne.s	.build
-	bsr	op_copy
+.copy:	bsr	op_copy
 	movem.l	(a7)+,d0-d7/a0-a2
 	rts
 .build:	tst.w	disp_mode

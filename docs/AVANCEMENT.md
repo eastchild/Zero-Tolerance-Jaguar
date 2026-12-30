@@ -1001,6 +1001,18 @@ Les 155 bruitages et voix de la table du jeu (`$C5EB4`) ont été joués un par 
 clics. Une enveloppe calculée plus souvent que toutes les 3 ms devrait les
 corriger, au prix d'une charge plus forte du DSP : pas essayé.
 
+## 2026-12-30 — image décalée, suite
+
+Il restait 6 trames décalées sur 8 400 en jeu simulé (NTSC). Cause : la fin d'un VBlank retardé (son, puis routine de
+trame du jeu, interruptions masquées) déborde sur le VBlank suivant, qui commence jusqu'à 20 lignes trop tard. Si une vue
+3D vient d'être finie, reconstruire la liste d'objets prend encore 23 lignes : elle arrivait après le haut de l'image.
+
+Correction (`gpuctl.s` `frame_flip3d`, `main.s` `op_refresh`) : au-delà de 10 lignes de retard, la liste est seulement
+recopiée (1 ligne) et la nouvelle vue attend le VBlank suivant, comme quand le GPU finit juste après l'interruption.
+
+Mesuré sur 28 parties simulées de longueurs différentes (8 400 trames, NTSC et PAL, versions normale et DIAG) : 0 trame
+décalée. Même nombre d'images et de vues par partie.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
