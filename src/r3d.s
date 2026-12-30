@@ -191,7 +191,7 @@ spr_xz:
 ; a1 = graphics (16 columns of 32 bytes), -$6F6C = depth (* 16), -$6F78 = mirrored,
 ; -$6F6A = shade table ($ED50: none).
 ; The original view maps onto ours x 2.5 horizontally (its columns are 2 pixels wide), x 1.25
-; vertically (rows 0-79 -> 50-149).
+; vertically (rows 0-79 -> 62-161).
 ; Record (16 bytes): x, y, w, h (pixels of our view), z (* 16), flags (bit 0 mirrored, bit 1 shaded),
 ; graphics (+ 1: raw, spr_get).
 r3d_sprite:
@@ -213,7 +213,7 @@ r3d_sprite:
 	asr.l	#6,d0
 	sub.w	d2,d0				; h
 	ble.s	.ret
-	addi.w	#50,d2
+	addi.w	#FB3D_Y,d2
 	movem.l	d5/a5,-(a7)
 	move.w	r3d_ns,d5
 	cmpi.w	#R3D_MAXS,d5
@@ -633,15 +633,19 @@ r3d_kick:
 	; sky row at the top of the view: original view top (40) + plane A vertical scroll, as on
 	; the Mega Drive (the map cuts the planet at the top of that window). At 0.8 row per view
 	; row the sky is a little higher above the horizon than there, but keeps its proportions.
+	; (40 for a view of 200 rows: less for the rows above it)
 	move.w	vsram,d0
-	addi.w	#40,d0
+	addi.w	#40-(HUD_Y*4/5),d0
 	andi.w	#SKY_H-1,d0
-	move.w	r3d_skyrows,d1			; its height: the rows where the background is sky, or
+	cmpi.w	#SKY_H-16,d0			; just above the panorama (lowest floors): its first row
+	bcs.s	.skt
+	moveq	#0,d0
+.skt:	move.w	r3d_skyrows,d1			; its height: the rows where the background is sky, or
 	move.w	r3d_views,d2			; all with a wall with holes in one of the two views
 	sub.w	r3d_zview,d2
 	cmpi.w	#2,d2
 	bcc.s	.skh
-	move.w	#200,d1
+	move.w	#FB3D_H,d1
 .skh:	lsl.w	#2,d1				; view rows -> panorama rows (0.8, rounded up)
 	addq.w	#4,d1
 	ext.l	d1
@@ -778,14 +782,14 @@ r3d_palbg:
 	lea	-16*4(a1),a2
 	clr.l	(a2)
 .bgr:	; Same scale as the columns (x 1.25 for a 2-pixel-wide original column): original row =
-	; (y - 50) * 0.8, so the 80 rows fill view rows 50-149 and the rows above / below repeat its
+	; (y - 62) * 0.8, so the 80 rows fill view rows 62-161 and the rows above / below repeat its
 	; first / last row
 	lea	A6B-$1DDA,a0
 	lea	r3d_bgkey,a1
 	moveq	#(80/4)-1,d1
 .key:	move.l	(a0)+,(a1)+
 	dbf	d1,.key
-	; (a source row fills one view row, two every fourth row, 50 more for the first and the last)
+	; (a source row fills one view row, two every fourth row, 62 more for the first and the last)
 	lea	r3d_bgkey,a0
 	moveq	#0,d1				; view row
 	moveq	#0,d3				; colour
@@ -828,10 +832,10 @@ r3d_palbg:
 	clr.l	(a3)+				; end
 	clr.l	(a3)
 	rts
-.edge:	moveq	#52,d2				; first row: 50 + 2, last one: 50 + 1
+.edge:	moveq	#FB3D_Y+2,d2			; first row: 62 + 2, last one: 62 + 1
 	tst.w	d5
 	beq.s	.n
-	moveq	#51,d2
+	moveq	#FB3D_Y+1,d2
 	bra.s	.n
 .conv:	move.b	d0,d4				; the two pixels of an original column (left: high
 	move.w	d4,-(a7)			; nibble): the Mega Drive dithers its gradients with

@@ -920,6 +920,35 @@ avait raison).
 plafond. Les messages du tableau de bord d'origine (« FLOOR NOT SECURED », nom de l'étage) ne sont pas affichés.
 Programme GPU : 3 968 octets, 4 064 en version diag : **la limite est atteinte**.
 
+## 2026-12-30 — résolution de la vue 3D
+
+Mesuré dans la liste d'objets des deux jeux (jagrun) :
+
+| | vue 3D | couleurs |
+|---|---|---|
+| Wolfenstein 3D (Jaguar) | 256 × 224 | 8 bits |
+| Zero Tolerance, avant | 320 × 200 | 16 bits |
+| Zero Tolerance, maintenant | 320 × 224 | 16 bits |
+
+Même largeur à l'écran dans les deux jeux (les pixels de Wolfenstein sont plus larges), aucun pixel doublé.
+
+**24 lignes de plus** (`FB3D_H` dans `mem.inc`) : 12 en haut et 12 en bas. L'échelle ne change pas, on voit donc plus de
+décor sans déformation. Le HUD reste à la même place sur le téléviseur (`HUD_Y`) ; l'arme descend jusqu'au nouveau bord. Le
+ciel commence un peu plus haut, sans sortir du haut de son panorama (étages du bas, `r3d.s` `r3d_kick`).
+
+**Vitesse** : ces lignes coûtaient environ 1 image/s. La moitié du temps du GPU passait à attendre les lectures de textures
+(environ 66 cycles chacune). `gpu3d.s` les lit maintenant par phrases de 64 bits (`loadp`), soit deux fois moins de lectures.
+
+| images/s puis itérations/s | 320 × 200 | 320 × 224 sans `loadp` | 320 × 224 |
+|---|---|---|---|
+| niveau 0 | 19,0 / 10,8 | 17,8 / 10,8 | 19,0 / 11,3 |
+| niveau 3 (murs proches) | 24,5 / 11,0 | - | 24,5 / 10,5 |
+| niveau 5 | 22,3 / 10,5 | 21,0 / 10,8 | 22,3 / 10,8 |
+| niveau 16 | 20,3 / 8,5 | 19,8 / 8,0 | 21,3 / 9,3 |
+| niveau 33 | 21,5 / 11,0 | 21,0 / 11,0 | 22,0 / 11,0 |
+
+Programme GPU : 3 968 octets, 4 032 en version diag (limite 4 064), après quelques raccourcis pour gagner la place de `loadp`.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

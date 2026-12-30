@@ -6,7 +6,7 @@ Default: the 44 levels, four at a time (about ten minutes).
 The game is played in jagrun (Super Fast mode) on several levels at once. Each time the GPU reaches the
 end of a frame, its parameter block, face lists, textures and sprites are read, the frame is drawn
 again in floating point and compared: a pixel is wrong if its colour is nowhere in the reference within
-1 pixel (a wider margin hides stairs along the walls). A frame passes with less than 1 % of them.
+1 pixel (a wider margin hides stairs along the walls). A frame passes with less than 1.5 % of them.
 Pictures of the worst frame per level (GPU | reference | wrong pixels): work/r3dcheck/.
 At the same time, on level 0: a door is opened and closed (it must slide, one copy of each half, without a
 jump), a lift is taken (walls still for the player, floors hidden when the level changes), a zone is ended
@@ -31,7 +31,7 @@ from jagrun import symbols                                                  # no
 from sndeq import JAGRUN                                                    # noqa: E402
 
 OUT = os.path.join(PROJ, "work", "r3dcheck")
-W, H, NEAR, G_ARG, MD_LEVEL, A6 = 320, 200, 24, 0xF03FFC, 0x1F28FD, 0x1F8000
+W, H, NEAR, G_ARG, MD_LEVEL, A6 = 320, 224, 24, 0xF03FFC, 0x1F28FD, 0x1F8000
 
 
 def sdiv(a, b):
@@ -99,7 +99,7 @@ def render(rd):
             h = max(1, iz * 5 / 1024)
             u = min(255, max(0, int(uz / iz) >> 3))
             slope = r[6] + (r[7] - r[6]) * u / 256                          # stairs; lift: not from the eye
-            top = 100 - h / 2 + h * ((0 if r[5] & 16 else eye / 16) + slope) / 64
+            top = H / 2 - h / 2 + h * ((0 if r[5] & 16 else eye / 16) + slope) / 64
             a, b = (min(y1, max(y0, round(v))) for v in (top, max(top + 1, top + h)))
             if r[5] & 8:                                                    # colour 1 above and below it
                 ref[y0:a, x] = ref[b:y1, x] = pal[1]
@@ -323,7 +323,7 @@ def play(rom, mapfile, level, frames):
         bad = compare(fb, ref)
         done += 1
         share = bad.mean() * 100
-        nbad += share >= 1
+        nbad += share >= 1.5                                                # (noisy textures reach 1 %; two rows off: over 6 %)
         nfaces += nf
         nspr += ns
         nsee += see

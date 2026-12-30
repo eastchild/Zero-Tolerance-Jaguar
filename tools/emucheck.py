@@ -44,7 +44,7 @@ def late(cmd, peek, syms, fields):
     lines = 524 if peek("is_ntsc", 1) else 624                      # half-lines per field
     start = med([(x[0] - t[0][0] + field // 2) % field for x in t]) # the interrupt's usual place
     vdb, vde = peek("a_vdb", 2), peek("a_vde", 2)
-    room = (lines - vde + (vdb + vde) // 2 - 200) * field // lines  # up to the view, 200 rows high
+    room = (lines - vde + (vdb + vde) // 2 - 224) * field // lines  # up to the view, 224 rows high
     return sum((x[0] - t[0][0] + field // 2 - start) % field + x[1] - x[0] > room for x in t
                if (x[0] - t[0][0] + field // 2 - start) % field < field * 9 // 10)
 

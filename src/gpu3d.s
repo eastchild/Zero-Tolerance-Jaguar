@@ -25,7 +25,7 @@
 	.org	$F03000
 
 ; parameter block (longs, r3d.s Q3_*)
-Q_FB	equ	0			; frame (16 bpp, 320 x 200)
+Q_FB	equ	0			; frame (16 bpp, 320 x 224)
 Q_FACES	equ	1
 Q_NF	equ	2
 Q_CAMX	equ	3
@@ -46,7 +46,7 @@ Q_ND	equ	26
 
 NEAR	equ	24
 SCR_W	equ	320
-SCR_H	equ	200
+SCR_H	equ	224
 
 ; wait for the blitter (r19 = B_CMD). Uses r0.
 	.macro	BWAIT
@@ -106,23 +106,21 @@ g3_fend:
 	add	r0,r2
 	store	r2,(r15+3)
 	.endif
-	movei	#G_ARG,r14
-	load	(r14),r14
+	movei	#G_DONE,r15			; +1: G_QARG, +2: G_CMD, +3: G_ARG
+	load	(r15+3),r14
 	nop
 	load	(r14+Q_FB),r0
-	movei	#G_DONE,r1
-	store	r0,(r1)
-	movei	#G_QARG,r1
-	load	(r1),r2
+	move	r15,r14
+	store	r0,(r15)
+	addqt	#8,r14				; G_CMD (stays 3: busy)
+	load	(r15+1),r2
 	movei	#g3_done,r0
 	cmpq	#0,r2
 	jump	eq,(r0)
 	nop
 	moveq	#0,r0
-	store	r0,(r1)				; taken
-	movei	#G_ARG,r1
-	store	r2,(r1)
-	movei	#G_CMD,r14			; (G_CMD stays 3: busy)
+	store	r0,(r15+1)			; taken
+	store	r2,(r15+3)
 	movei	#r3d_frame,r0
 	jump	t,(r0)
 	nop
@@ -315,9 +313,11 @@ face:
 	addq	#6,r31
 	; project: sx = 160 + L*160/D (8.8), iz = 2^22/D, uz = u * iz
 	movei	#sdiv,r9
-	movei	#160*256,r13
+	moveq	#SCR_W/64,r13
+	moveq	#SCR_W/64,r10
+	shlq	#13,r13				; 160 * 256
 	move	r23,r1
-	movei	#160,r10
+	shlq	#5,r10				; 160
 	imult	r10,r1
 	shlq	#8,r1
 	move	r22,r2
@@ -390,10 +390,8 @@ face:
 	jr	mi,.xb0
 	nop
 	move	r0,r11
-.xb0:	cmp	r10,r11				; xb - xa
-	jump	mi,(r12)
-	nop
-	jump	eq,(r12)
+.xb0:	cmp	r11,r10				; xa - xb
+	jump	pl,(r12)
 	nop
 	; per-column steps: diz = 32 * ((iz2-iz1)<<8) / w, duz = ((uz2-uz1)<<2) / (w>>6)
 	move	r26,r12
@@ -455,10 +453,8 @@ face:
 .col:	load	(r1),r0				; current iz
 	move	r2,r5
 	shrq	#5,r5
-	cmp	r0,r5				; iz - old
-	jr	mi,.skip
-	nop
-	jr	eq,.skip
+	cmp	r5,r0				; old - iz
+	jr	pl,.skip
 	nop
 	store	r5,(r1)
 	move	r1,r4
@@ -468,10 +464,9 @@ face:
 	store	r28,(r4)
 .skip:	add	r6,r2
 	add	r7,r3
-	addqt	#32,r1
 	subq	#1,r9
 	jump	ne,(r8)
-	nop
+	addqt	#32,r1
 next_face:
 	subq	#1,r21
 	movei	#face,r0
@@ -503,7 +498,7 @@ list_end:
 ; 68000 needs). The blitter copies them (source A1 with a fractional step, destination A2, one row
 ; after the other) while the GPU works on the next ones.
 ; registers kept: r14 texture column buffer used last, r18, r25 what it holds (left, right pixel;
-; r14', r18', r25', other bank: the other buffer), r16 texel bank, r19 B_CMD, r20 x, r21 columns
+; r14', r18', r25', other bank: the other buffer; r15' = G_HIDATA), r16 texel bank, r19 B_CMD, r20 x, r21 columns
 ; left, r22 the column's entries, r24 the frame, r27 1: the next column is drawn already, r28
 ; expand's mask, r13' height of the eye, r8', r9' first row and end of the part of the column to draw
 pass2:
@@ -522,8 +517,9 @@ pass2:
 	shlq	#16,r0
 	store	r0,(r15+13)			; A2_STEP: one row down
 	movei	#g3_pal+4,r1
-	movei	#SCR_W,r21
+	moveq	#SCR_W/64,r21
 	load	(r1),r1
+	shlq	#6,r21
 	movei	#g3_buf,r14
 	store	r1,(r15+26)			; B_PATD: colour 1 (fill)
 	store	r1,(r15+27)
@@ -533,7 +529,9 @@ pass2:
 	neg	r18				; nothing
 	moveta	r0,r14
 	moveta	r18,r18
+	movei	#G_HIDATA,r0
 	moveq	#0,r27
+	moveta	r0,r15
 column:
 	move	r22,r15
 	cmpq	#0,r27
@@ -544,8 +542,9 @@ column:
 	load	(r15+4),r1			; of the opening
 	moveq	#0,r26				; 1: there is one
 	moveta	r26,r8
-	movei	#SCR_H,r0
+	moveq	#SCR_H/32,r0
 	movei	#.wall,r7
+	shlq	#5,r0
 	cmpq	#0,r1
 	jump	eq,(r7)
 	moveta	r0,r9
@@ -587,7 +586,8 @@ column:
 	jump	ne,(r0)
 	nop
 	BWAIT					; (the sprites go over the walls)
-	movei	#SCR_W*2,r19
+	moveq	#SCR_W/64,r19
+	shlq	#7,r19				; bytes per row
 
 ;---------------------------------------------------------------- pass 3: sprites
 ; Sprite records (r3d.s, far to near): x, y, w, h (pixels), z (16 * 16384/depth),
@@ -663,7 +663,8 @@ sprite:
 	addq	#6,r30
 	move	r1,r8				; source row after the cut
 	moveq	#0,r7
-.cy:	movei	#SCR_H,r0
+.cy:	moveq	#SCR_H/32,r0
+	shlq	#5,r0
 	sub	r7,r0
 	cmp	r11,r0
 	jr	pl,.ch
@@ -762,8 +763,9 @@ sprite:
 	cmpq	#2,r26
 	jump	mi,(r5)
 	move	r24,r0
-	movei	#$14000,r1
+	moveq	#5,r1
 	addqt	#32,r0
+	shlq	#14,r1				; 1.25
 	cmp	r1,r17
 	jr	pl,.one
 	nop					; (no load here: it could land after .one's move to r0)
@@ -886,10 +888,8 @@ wall:
 	jump	t,(r7)
 	addq	#6,r29
 	moveq	#0,r12
-.nof:	cmpq	#0,r6
+.nof:	cmpq	#1,r6
 	jump	mi,(r31)
-	nop
-	jump	eq,(r31)
 	move	r17,r5				; right pixel: the same texture column
 	cmpq	#0,r12
 	movei	#.alone,r7
@@ -1063,12 +1063,13 @@ geom:
 	add	r4,r5
 	sharq	#8,r9
 	add	r9,r5
-.flat:	; rows (x 1024): top r7 = 100 - h/2 + h * H / 64, bottom r6
+.flat:	; rows (x 1024): top r7 = 112 - h/2 + h * H / 64, bottom r6
 	move	r11,r7
 	shrq	#5,r7
 	imult	r5,r7
-	movei	#SCR_H/2*1024,r0
+	moveq	#SCR_H/32,r0
 	sharq	#5,r7
+	shlq	#14,r0				; SCR_H/2 * 1024
 	add	r0,r7
 	move	r11,r0
 	shrq	#1,r0
@@ -1162,13 +1163,63 @@ tcoll:	shrq	#16,r0
 	jump	t,(r29)
 	nop
 
+; expandm: same as expand below, for two columns, r1 and r9 (advanced too): left and right pixels.
+; Uses r8, r11, r11', r12' too
+expandm:
+	movei	#$FFFF,r11
+	movei	#.ex,r7
+.ex:	btst	#0,r3
+	movefa	r11,r0				; second longs of the phrases
+	jr	ne,.lo
+	movefa	r12,r5
+	movefa	r15,r29
+	loadp	(r1),r4
+	addqt	#8,r1
+	moveta	r4,r11				; (r4 loaded)
+	load	(r29),r0
+	or	r0,r0
+	loadp	(r9),r4
+	addqt	#8,r9
+	moveta	r4,r12
+	load	(r29),r5
+.lo:	sh	r30,r0
+	sh	r30,r5
+	and	r28,r0
+	and	r28,r5
+	moveq	#4,r8
+.tx:	move	r0,r4
+	move	r5,r29
+	shrq	#24,r4
+	shrq	#24,r29
+	load	(r15+r4),r4
+	load	(r15+r29),r29
+	shrq	#16,r4
+	and	r11,r29
+	shlq	#16,r4
+	shlq	#8,r0
+	or	r29,r4
+	shlq	#8,r5
+	store	r4,(r2)
+	subq	#1,r8
+	jr	ne,.tx
+	addqt	#4,r2
+	subq	#1,r3
+	jump	ne,(r7)
+	nop
+	jump	t,(r13)				; (delay slot: the next instruction, no matter)
 ; expand: r3 longs (4 texels each) at r1 -> colours at r2 (local RAM). r30 = shift that brings
 ; the texels to bits 2-5 of their bytes, r28 = $3C3C3C3C, r15 = palette. Advances r1, r2.
-; Return (r13). Uses r0, r4, r5, r7.
-expand:	movei	#.ex,r7
-.ex:	load	(r1),r0
-	addqt	#4,r1
-	sh	r30,r0
+; r1 on a phrase, r3 even; r15' = G_HIDATA. Return (r13). Uses r0, r4, r5, r7, r9, r29.
+expand:	movefa	r15,r29
+	movei	#.ex,r7
+.ex:	btst	#0,r3
+	jr	ne,.lo				; second long of the phrase
+	move	r9,r0
+	loadp	(r1),r9				; (one bus access for two longs: it waits ~60 cycles)
+	addqt	#8,r1
+	or	r9,r9				; loaded: its first long is in G_HIDATA
+	load	(r29),r0
+.lo:	sh	r30,r0
 	and	r28,r0
 	move	r0,r4
 	shrq	#24,r4
@@ -1194,14 +1245,19 @@ expand:	movei	#.ex,r7
 	store	r0,(r2)
 	jump	ne,(r7)
 	addqt	#4,r2
-	jump	t,(r13)
-	nop
+	jump	t,(r13)				; (delay slot: the next instruction, no matter)
 ; same, one texel of 2
 expand2:
+	movefa	r15,r29
 	movei	#.ex,r7
-.ex:	load	(r1),r0
-	addqt	#4,r1
-	sh	r30,r0
+.ex:	btst	#0,r3
+	jr	ne,.lo				; second long of the phrase
+	move	r9,r0
+	loadp	(r1),r9				; (one bus access for two longs: it waits ~60 cycles)
+	addqt	#8,r1
+	or	r9,r9				; loaded: its first long is in G_HIDATA
+	load	(r29),r0
+.lo:	sh	r30,r0
 	and	r28,r0
 	move	r0,r4
 	shlq	#24,r0
@@ -1217,48 +1273,19 @@ expand2:
 	store	r0,(r2)
 	jump	ne,(r7)
 	addqt	#4,r2
-	jump	t,(r13)
-	nop
-; two columns, r1 and r9 (advanced too): left and right pixels
-expandm:
-	movei	#$FFFF,r11
-	movei	#.ex,r7
-.ex:	load	(r1),r0
-	load	(r9),r5
-	addqt	#4,r1
-	addqt	#4,r9
-	sh	r30,r0
-	sh	r30,r5
-	and	r28,r0
-	and	r28,r5
-	moveq	#4,r8
-.tx:	move	r0,r4
-	move	r5,r29
-	shrq	#24,r4
-	shrq	#24,r29
-	load	(r15+r4),r4
-	load	(r15+r29),r29
-	shrq	#16,r4
-	and	r11,r29
-	shlq	#16,r4
-	shlq	#8,r0
-	or	r29,r4
-	shlq	#8,r5
-	store	r4,(r2)
-	subq	#1,r8
-	jr	ne,.tx
-	addqt	#4,r2
-	subq	#1,r3
-	jump	ne,(r7)
-	nop
-	jump	t,(r13)
-	nop
+	jump	t,(r13)				; (delay slot: the next instruction, no matter)
 ; one texel of 4
 expand4:
+	movefa	r15,r29
 	movei	#.ex,r7
-.ex:	load	(r1),r0
-	addqt	#4,r1
-	sh	r30,r0
+.ex:	btst	#0,r3
+	jr	ne,.lo				; second long of the phrase
+	move	r9,r0
+	loadp	(r1),r9				; (one bus access for two longs: it waits ~60 cycles)
+	addqt	#8,r1
+	or	r9,r9				; loaded: its first long is in G_HIDATA
+	load	(r29),r0
+.lo:	sh	r30,r0
 	and	r28,r0
 	shlq	#16,r0
 	shrq	#24,r0
@@ -1286,9 +1313,8 @@ cam:
 	move	r1,r5
 	imult	r19,r5				; dx*s
 	sub	r5,r4
-	sharq	#8,r4
 	jump	t,(r31)
-	nop
+	sharq	#8,r4
 
 ; clip: plane distances r1 (corner 1), r2 (corner 2). Moves the outside corner onto the
 ; plane (D r22/r25, L r23/r26, u r24/r27). A face entirely outside: to r12.
@@ -1296,11 +1322,9 @@ cam:
 clip:
 	move	r1,r0
 	and	r2,r0
-	jr	pl,.some			; not both negative
+	jump	mi,(r12)			; both negative
 	nop
-	jump	t,(r12)
-	nop
-.some:	movei	#lerp,r5
+	movei	#lerp,r5
 	cmpq	#0,r1
 	movei	#.c1ok,r0
 	jump	pl,(r0)
@@ -1330,8 +1354,7 @@ clip:
 	jump	t,(r31)
 	nop
 .c1ok:	cmpq	#0,r2
-	movei	#.in,r0
-	jump	pl,(r0)
+	jump	pl,(r31)
 	nop
 	; corner 2 outside: P2 += (P1-P2) * r2/(r2-r1)
 	move	r2,r6
@@ -1354,9 +1377,8 @@ clip:
 	move	pc,r30
 	jump	t,(r5)
 	addq	#6,r30
+	jump	t,(r31)
 	add	r1,r27
-.in:	jump	t,(r31)
-	nop
 
 ; lerp: r1 = (r1 - r2) * r29 / r6. Return (r30). Uses r0, r2.
 lerp:
@@ -1385,9 +1407,8 @@ umul:
 	mult	r2,r0				; high half * r2
 	mult	r2,r1				; low half * r2
 	shlq	#16,r0
-	add	r0,r1
 	jump	t,(r30)
-	nop
+	add	r0,r1
 
 	.long
 g3_exp:		dc.l	expand,expand2,expand4

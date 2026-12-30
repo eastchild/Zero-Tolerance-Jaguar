@@ -47,23 +47,23 @@ HUD_SETSZ equ	8192+9600+512+512+3072+3200 ; multiple of 16 (mem.inc HUD_SET1)
 	.long
 hud_panels:
 	dc.w	96,56,128,64			; weapon: smoothed x2 (Scale2x, hud_s2x) then x1.25 by
-	dc.l	0				; the OP (= x2.5), (160,120) -> (160,200), full width
-	dc.w	HK_S2X,40,0,40,128,0
+	dc.l	0				; the OP (= x2.5), (160,120) -> the bottom, full width
+	dc.w	HK_S2X,40,0,FB3D_H-160,128,0
 	dc.w	40,0,240,40			; inventory
 	dc.l	8192
-	dc.w	HK_SEL,0,40,0,240,0
+	dc.w	HK_SEL,0,40,HUD_Y,240,0
 	dc.w	0,68,32,16			; left counter
 	dc.l	8192+9600
-	dc.w	1,64,4,164,32,0
+	dc.w	1,64,4,HUD_Y+164,32,0
 	dc.w	288,68,32,16			; right counter (its last columns are the dashboard)
 	dc.l	8192+9600+512
-	dc.w	1,64,252,164,27,0
+	dc.w	1,64,252,HUD_Y+164,27,0
 	dc.w	196,132,48,64			; portrait: the photo of the ID card (bottom right of the
 	dc.l	8192+9600+512+512		; dashboard), unscaled, above the left counter
-	dc.w	HK_MIX|1,0,8,98,48,0
+	dc.w	HK_MIX|1,0,8,HUD_Y+98,48,0
 	dc.w	104,136,80,80			; map
 	dc.l	8192+9600+512+512+3072
-	dc.w	HK_MAP|1,0,236,82,80,0
+	dc.w	HK_MAP|1,0,236,HUD_Y+82,80,0
 
 ; panel state (hud_st): buffer shown (0/1), buffer to show from the next VBlank (-1: none),
 ; signature of the sprites over it

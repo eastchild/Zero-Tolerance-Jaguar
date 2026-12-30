@@ -22,7 +22,7 @@ The whole game runs from the original Mega Drive ROM.
 - **Runtime** (`src/hal.s`, `src/vdp.s`): the Mega Drive hardware the game relies on: video chip
   registers, memory and transfers, joypad, access to the sound processor.
 - **3D view** (`src/raywalk.s`, `src/r3d.s`, `src/gpu3d.s`): the game's own rules still decide which
-  walls are visible, with a faster search; the GPU and the blitter draw them full screen, 320×200 in
+  walls are visible, with a faster search; the GPU and the blitter draw them full screen, 320×224 in
   16-bit colour, instead of the original small window. The camera moves smoothly between two game
   steps, textures and sprites are smoothed (Scale2x), and the sky is a separate Object Processor
   object.
@@ -124,7 +124,7 @@ Le jeu complet tourne à partir de la ROM Mega Drive d'origine.
   mémoire et transferts du processeur vidéo, manette, accès au processeur sonore.
 - **Vue 3D** (`src/raywalk.s`, `src/r3d.s`, `src/gpu3d.s`) : les règles du jeu décident toujours quels murs
   sont visibles, avec une recherche plus rapide ; le GPU et le blitter les dessinent en plein écran, en
-  320×200 et 16 bits, au lieu de la petite fenêtre d'origine. La caméra glisse entre deux pas du jeu, les
+  320×224 et 16 bits, au lieu de la petite fenêtre d'origine. La caméra glisse entre deux pas du jeu, les
   textures et les sprites sont lissés (Scale2x), et le ciel est un objet à part de l'Object Processor.
 - **HUD** (`src/hud.s`) : le tableau de bord d'origine disparaît ; l'arme, l'inventaire, les compteurs et
   le portrait sont affichés par-dessus la vue.

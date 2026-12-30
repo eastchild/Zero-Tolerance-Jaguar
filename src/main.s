@@ -189,7 +189,7 @@ op_build:
 	rts
 
 ; Rewrite the bitmap object (the OP modifies phrase 0 while displaying it), and in 3D mode the
-; HUD objects after it (hud.s). Uses disp_mode: 0 = 2D (8 bpp, 320x224), 1 = 3D (16 bpp, 320x200),
+; HUD objects after it (hud.s). Uses disp_mode: 0 = 2D (8 bpp, 320x224), 1 = 3D (16 bpp, 320x224),
 ; 2 = nothing (background colour) until the first 2D frame after the 3D: the frame shown last
 ; is in the memory the 2D layers are drawn into (gpu2dl.s), 3 = 2D, the object list at fb_shown
 ; (gpu2dl5.s).

@@ -296,7 +296,7 @@ diag_op:
 	lea	OP_PERF+OP_SHAD,a0
 	move.l	#DIAG_BUF,d0
 	addq.w	#4,d2				; view x 4
-	addi.w	#2*4,d3				; view y 4 (half-lines)
+	addi.w	#2*(HUD_Y+4),d3			; under the top of the HUD (half-lines)
 	moveq	#8,d4
 	moveq	#DIAG_W/8,d5
 	moveq	#64,d6				; x2

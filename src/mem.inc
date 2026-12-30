@@ -40,9 +40,11 @@ FB2D_SIZE	equ	FB2D_W*FB2D_H
 FB2D_0		equ	$100000
 FB2D_1		equ	FB2D_0+FB2D_SIZE
 
-; 3D frames: 320x200, 16 bpp
+; 3D frames: 320x224, 16 bpp
 FB3D_W		equ	320
-FB3D_H		equ	200
+FB3D_H		equ	224
+FB3D_Y		equ	(FB3D_H-100)/2	; view row of the original's first one (its 80 rows x 1.25, centred)
+HUD_Y		equ	(FB3D_H-200)/2	; HUD: first row (margin of the TV's edges; the weapon: to the bottom)
 FB3D_SIZE	equ	FB3D_W*FB3D_H*2
 FB3D_0		equ	$140000
 FB3D_1		equ	FB3D_0+FB3D_SIZE

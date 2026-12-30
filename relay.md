@@ -8,10 +8,7 @@ Quand un point est fini : le cocher ici et le décrire dans `docs/AVANCEMENT.md`
 - [x] **2. Transition entre les niveaux** : fait le 2026-12-30 (`docs/AVANCEMENT.md`, « transition entre les niveaux »).
   - Pas fait, à décider : afficher les messages du tableau de bord d'origine (« FLOOR NOT SECURED », nom de l'étage).
 
-- [ ] **3. Résolution du jeu**, surtout les parties 3D
-  - État actuel : vue 3D en 320 × 200, 16 bits (`src/mem.inc`) ; écrans 2D en 320 × 224, 8 bits (`src/main.s`).
-  - À vérifier : proportions de l'image, bords de l'écran en NTSC et en PAL, netteté des textures et des sprites.
-  - Attention : plus de pixels coûte de la vitesse. Mesurer avec `tools/perf.py` avant et après.
+- [x] **3. Résolution du jeu** : fait le 2026-12-30, vue 3D en 320 × 224 (`docs/AVANCEMENT.md`, « résolution de la vue 3D »).
 
 - [ ] **4. Musiques : encore améliorer le rendu**
   - État actuel : FM à 4 opérateurs dans `src/dsp.s` ; écart de timbre de 5,2 dB avec la Mega Drive sur le titre.
