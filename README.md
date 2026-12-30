@@ -84,8 +84,8 @@ steps shown by the border colour, speed measurements, and an error code if the g
 - `tools/viewcheck.py`: the walls and objects found by `src/raywalk.s` compared with those of the
   original code, on random views of 16 levels (three minutes, then under one; needs `unicorn`).
 - `tools/weapcheck.py`: every weapon has its own picture and reaches the bottom of the view, also when
-  walking; the small map (key 1) and the portrait are right; the tower in the sky of zone 2 stays behind
-  (under two minutes).
+  walking; the small map (key 1) and the portrait are right; the tower in the sky of zone 2 stays behind;
+  while firing, the weapon and the inventory are pixel by pixel what the game draws (two minutes).
 - `tools/check2d.py`: the still screens and the scrolling title, pixel by pixel, against a Mega Drive VDP in
   Python, in jagrun.
 - `tools/fbcmp.py`: the 2D renderer compared with its reference, line by line, in MAME.
@@ -190,8 +190,8 @@ plante.
 - `tools/viewcheck.py` : les murs et objets trouvés par `src/raywalk.s` comparés à ceux du code d'origine,
   sur des vues au hasard de 16 niveaux (trois minutes, puis moins d'une ; demande `unicorn`).
 - `tools/weapcheck.py` : chaque arme a sa propre image et touche le bas de la vue, aussi en marchant ; la
-  petite carte (touche 1) et le portrait sont justes ; la tour dans le ciel de la zone 2 reste derrière
-  (moins de deux minutes).
+  petite carte (touche 1) et le portrait sont justes ; la tour dans le ciel de la zone 2 reste derrière ;
+  pendant les tirs, l'arme et l'inventaire sont au pixel près ce que le jeu dessine (deux minutes).
 - `tools/check2d.py` : les écrans fixes et le titre qui défile, pixel par pixel, comparés à un VDP Mega Drive
   écrit en Python, sous jagrun.
 - `tools/fbcmp.py` : le rendu 2D comparé à sa référence, ligne par ligne, dans MAME.

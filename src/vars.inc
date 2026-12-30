@@ -216,22 +216,32 @@ save_buf:	ds.b	12		; save.s: the saved password (9 characters, 0, magic slot)
 save_done:	ds.b	1		; save.s: restored at power on already
 save_clr:	ds.b	1		; save.s: clear keys held
 hud_st:		ds.b	12*8		; panel states (HS_SIZE * HUD_NP, HUD_NP <= 8)
-hs2x_bb:	ds.w	8		; hud_s2x: per buffer, box written last (y0, y1, g0, g1; y0 < 0:
+hs2x_bb:	ds.w	4*6		; hud_s2x: per buffer (HW_N), box of its picture (y0, y1, g0, g1; y0 < 0:
 					; nothing)
-hw_sig:		ds.l	2		; weapon panel, per buffer: signature of its picture, and where
-hw_pos:		ds.l	2		; it is shown (x, y: Mega Drive screen)
-hw_new:		ds.l	1		; hud_build: that place now
+hw_sig:		ds.l	6		; weapon panel, per buffer: signature of its picture, and where
+hw_pos:		ds.l	6		; it is shown (x, y: Mega Drive screen)
+hw_last:	ds.l	1		; hud_weap: signature of its sprites last time, then with the
+hw_key:		ds.l	1		; content of their tiles
+hw_next:	ds.w	1		; buffer drawn last * 4
+hw_new:		ds.l	1		; hud_build: place of the picture now (top left corner)
+hw_max:		ds.l	1		; and its bottom right corner
 hw_panel:	ds.b	24		; hud_weap: the panel (HP_SIZE) as drawn
-hs_sy:		ds.l	1		; same, as the sprite entries have it (y << 16, x; + 128)
+hs_sy:		ds.l	1		; hw_new as the sprite entries have it (y << 16, x; + 128)
 hs_sx:		ds.l	1
-hs2x_w:		ds.w	1		; hud_s2x: picture width, height, end x of the box, last row,
-hs2x_h:		ds.w	1		; first group
-hs2x_xe:	ds.w	1
+hs2x_w:		ds.w	1		; hud_s2x: bytes per row, row, last row, groups per row - 1
+hs2x_y:		ds.w	1
 hs2x_y1:	ds.w	1
-hs2x_g0:	ds.w	1
+hs2x_ng:	ds.w	1
+hud_pix:	ds.w	2*4*256		; hud_sprite: 2 pixels of a tile -> 2 of a panel (hud_init)
 hud_lend:	ds.l	1		; end of hud_list
 hm_c:		ds.l	9		; hud_mix: blocks of a cell (the last two: 0)
 hud_list:	ds.l	80		; sprite attribute entries in link order
+hs_list:	ds.l	80		; those over the panel being checked or drawn
+hs_lend:	ds.l	1		; its end
+hs_chg:		ds.l	1		; hud_build: sprites of the panel with tiles written (hs_bit)
+hs_prev:	ds.l	1		; the inventory: those drawn last time
+hs_mask:	ds.l	1		; hud_panel: those to draw (the inventory; -1: all)
+hs_era:		ds.w	1		; hud_sprite: erase first
 hud_on:		ds.w	1		; panels built at least once
 hud_all:	ds.w	1		; hud_build: high byte not 0 = every panel to rebuild
 hud_nbuild:	ds.w	1		; panels rebuilt (statistics)
@@ -239,7 +249,8 @@ hs_x:		ds.w	1
 hs_y:		ds.w	1
 hs_cw:		ds.w	1
 hs_ch:		ds.w	1
-hs_h:		ds.w	1
+hs_cx:		ds.w	1
+hs_tc:		ds.w	1
 hs_t0:		ds.w	1
 hs_i:		ds.w	1
 hs_j:		ds.w	1

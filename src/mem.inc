@@ -77,7 +77,7 @@ SNDLOG		equ	$070000		; ZT_SNDLOG: YM / PSG writes (VBlank, write), 8 bytes each,
 SNDLOG_N	equ	7680		; below TEX_BASE (the program and its bss must end before)
 SPR_NSLOT	equ	64
 SPR_CACHE	equ	$1C0000		; to $1E0000
-HUD_W2X0	equ	$1E0000		; HUD panels smoothed x2 (hud.s, the weapon): 32 KB per set
+HUD_W2X0	equ	$1E0000		; HUD panels smoothed x2 (hud.s hw_buf, the weapon): 32 KB each
 HUD_W2X1	equ	$1E8000
 SKY_BASE	equ	$0C0000		; sky panorama, 4 bits per pixel (r3d.s sky_col)
 SKY_W		equ	1024		; columns of a turn, rows

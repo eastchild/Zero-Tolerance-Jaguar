@@ -476,7 +476,7 @@ hal_exception:
 hal_fatal:
 	move.w	#$2700,sr
 	.if	ZT_DIAG
-	bra	diag_fatal
+	jmp	diag_fatal
 	.endif
 .lp:	move.w	#$F800,BG			; red border: look at fatal_code / fatal_info
 	bra.s	.lp

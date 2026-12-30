@@ -1034,6 +1034,33 @@ La tour n'est plus dessinée du tout, même dans le ciel.
   `vdpref.py`, `strips.py`, `smooth_preview.py`.
 - `jagrun.py` `Session` : le pilotage de jagrun, copié dans six outils, n'est plus écrit qu'une fois.
 
+## 2026-12-30 — vitesse pendant les tirs : arme et inventaire
+
+En jeu, la vitesse tombait dès qu'on tirait. Deux causes, dans `hud.s` :
+- **Inventaire** : redessiné en entier à chaque balle, pour changer un nombre (7 à 8 trames).
+- **Arme** : chaque image dessinée pixel par pixel puis lissée (6 à 12 trames), et refaite sans arrêt. Le jeu écrit les étapes
+  d'une animation dans les mêmes tuiles : l'extincteur n'a que 4 images, dessinées 16 fois en 5 secondes.
+
+Corrections :
+- **Images gardées** (`hud_weap`, `hw_hash`) : les 6 dernières images de l'arme restent en mémoire, reconnues à leur contenu.
+  4 des 6 places sont dans les images 2D, libres pendant la vue 3D ; elles sont oubliées au retour d'un écran 2D.
+- **Dessin des sprites** (`hud_sprite`) : par cases, 4 pixels à la fois, avec une table (`hud_pix`).
+- **Lissage** (`hud_s2x`) : seulement dans le cadre de l'image, 4 pixels à la fois (`movep`) là où il n'y a rien à lisser.
+- **Inventaire** (`hs_mask`) : seuls les dessins dont les tuiles ont changé sont refaits.
+
+| jagrun, NTSC, un tir toutes les 20 trames | avant | après |
+|---|---|---|
+| dessin de l'arme | 6 à 12 trames | 2 à 6, 0 si déjà faite |
+| inventaire, par balle | 7 à 8 trames | environ 1 |
+| pistolet, pas de jeu par seconde | 9,4 | 11,6 |
+| extincteur | 5,0 | 11,6 |
+| arme 10 (la plus rapide) | 6,4 | 10,4 |
+| jeu au hasard (9 parties de 30 s, 5 niveaux), pas de jeu / images par seconde | 8,1 / 19,2 | 9,9 / 21,3 |
+| la pire seconde de ces parties, pas de jeu | 1 | 5 |
+
+Contrôle : `weapcheck.py` tire avec six armes et compare l'arme et l'inventaire, au pixel près, aux sprites redessinés en
+Python ; deux fautes mises exprès (contenu ignoré, tampon pas rattrapé) sont bien trouvées.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur
