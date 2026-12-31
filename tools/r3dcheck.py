@@ -235,10 +235,10 @@ def lift(rom, mapfile):
         if abs(word(0x6E90)) != 1:
             break
         fb, ref = render(rd)[:2]
-        if i < 6:
+        if i < 3:
             first = fb if first is None else first
             moved = max(moved, compare(fb, first).mean() * 100)             # (they trembled 4 rows: over 20 %)
-        elif i == 6:
+        elif i == 3:                                                        # (later, the floors are back already)
             put(0x4C0, 0, 256)
         else:
             worst = max(worst, compare(fb, ref).mean() * 100)
@@ -265,7 +265,7 @@ def zone_end(rom, mapfile):
     n = 0
     while n < 300:
         c("shot " + f)
-        if Image.open(f).convert("L").crop((0, 60, 320, 200)).getextrema()[1] > 24:                    # (rows above: figures of a DIAG build)
+        if Image.open(f).convert("L").crop((0, 60, 320, 200)).getextrema()[1] > 24:                    # (not for a DIAG build: its background is not black)
             break
         c("run 5")
         n += 5
@@ -329,7 +329,9 @@ def main():
         d = [pool.submit(f, os.path.abspath(a.rom), os.path.abspath(a.map)) for f in (door, lift, zone_end)]
         bad = sum(r != 0 for r in pool.map(one, lv))
     print("3D frames against the reference:", "OK" if not bad else "%d level(s) DIFFER" % bad)
-    sys.exit(bool(bad or any([x.result() for x in d])))
+    wrong = any([x.result() for x in d])
+    print("door, lift, end of zone:", "WRONG" if wrong else "OK")
+    sys.exit(bool(bad or wrong))
 
 
 if __name__ == "__main__":

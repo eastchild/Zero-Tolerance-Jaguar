@@ -1103,6 +1103,18 @@ DSP qui joue la voix, et il ne tenait pas compte de `$2B`.
 Contrôles : `songcheck.py --sounds` OK sur les 151 sons (son 156 : +2,6 dB avant, −0,1 après) ; 48 voix coupées ou relancées
 de près au même niveau que sur Mega Drive ; `sndeq.py` identique.
 
+## 2026-12-31 — fiche de test et ligne de mesure de la ROM DIAG
+
+La ROM normale ne change pas (mêmes octets).
+- `diag.s` : la seconde de mesure est comptée sur `jag_vbl`. Avant, les VBlanks en retard n'étaient pas comptés : la seconde
+  durait 61 à 64 VBlanks en jeu, et F, G et A étaient trop hauts (jusqu'à 7 %). `A` reste maintenant à 218-219 en jeu.
+- En vue 3D, la ligne est sous l'inventaire, qui cachait la valeur de `A`.
+- `FICHE_TEST.md` : nouvelles questions (vue 320×224, carte, arme, ralentissements, voix) et valeurs de référence remesurées
+  dans jagrun.
+- `r3dcheck.py` : le contrôle de l'ascenseur regardait derrière trop tard, le jeu étant plus rapide depuis `c3fbc0f` (les
+  étages sont bien cachés au changement). Le bilan de la porte, de l'ascenseur et de la fin de zone a maintenant sa ligne :
+  avant, un échec ne se voyait que dans le détail.
+
 ### Suite
 0. Vitesse 3D : fait (voir plus haut) ; à confirmer par les valeurs F et G des testeurs.
 1. Envoyer les deux ROM et la fiche aux testeurs ; ajuster selon leurs mesures (F sur

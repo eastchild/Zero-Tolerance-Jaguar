@@ -33,7 +33,7 @@ diag_init:
 	move.w	#50,d1
 .n:	move.w	d0,diag_hl
 	move.w	d1,diag_hz
-	move.w	d1,diag_cnt
+	move.l	jag_vbl,diag_t1
 	moveq	#0,d1
 	move.w	d0,d1
 	move.l	d1,G_HLV			; GPU local RAM: long moves only
@@ -81,9 +81,18 @@ diag_vbl:
 	beq.s	.cnt
 	move.w	d1,BG
 .cnt:
-	subq.w	#1,diag_cnt
-	bne	.ret
-	move.w	diag_hz,diag_cnt
+	; a second by the VBlank count: this part is skipped when the VBlank before it lasts more than a field
+	moveq	#0,d1
+	move.w	diag_hz,d1
+	move.l	jag_vbl,d0
+	sub.l	diag_t1,d0
+	sub.l	d1,d0
+	bcs	.ret
+	add.l	d1,diag_t1
+	cmp.l	d1,d0				; more than one behind (interrupts masked): from now on
+	bcs.s	.sec
+	move.l	jag_vbl,diag_t1
+.sec:
 	; frames shown, game iterations
 	move.w	frames_done,d0
 	move.w	d0,d1
@@ -297,6 +306,10 @@ diag_op:
 	move.l	#DIAG_BUF,d0
 	addq.w	#4,d2				; view x 4
 	addi.w	#2*(HUD_Y+4),d3			; under the top of the HUD (half-lines)
+	cmpi.w	#1,disp_mode
+	bne.s	.top
+	addi.w	#2*40,d3			; 3D view: under the inventory, which would hide it
+.top:
 	moveq	#8,d4
 	moveq	#DIAG_W/8,d5
 	moveq	#64,d6				; x2

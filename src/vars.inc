@@ -155,7 +155,7 @@ r3d_cols:	ds.b	32*320		; GPU column buffer
 diag_st:	ds.w	1		; boot stage reached (1-5)
 diag_hl:	ds.w	1		; half-lines per frame
 diag_hz:	ds.w	1		; frames per second
-diag_cnt:	ds.w	1		; frames left to the next measurement
+diag_t1:	ds.l	1		; VBlank count at the start of the second measured
 diag_vi:	ds.w	1		; VBlank interrupt half-line
 diag_lfd:	ds.w	1		; counters at the last measurement
 diag_lv:	ds.w	1
